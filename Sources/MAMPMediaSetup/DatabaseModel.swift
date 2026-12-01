@@ -1,0 +1,444 @@
+import Foundation
+import Observation
+
+enum DatabaseSheet: String, Identifiable {
+    case restore, sync, revert
+    var id: Self { self }
+}
+
+enum DatabaseEdition: String, CaseIterable, Identifiable {
+    case mamp, pro, local
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .mamp: "MAMP"
+        case .pro: "MAMP PRO"
+        case .local: "Local MySQL"
+        }
+    }
+
+    var port: Int {
+        let value: Int
+        switch self {
+        case .mamp:
+            value = UserDefaults(suiteName: "de.appsolute.MAMP")?.integer(forKey: "mySqlPort") ?? 0
+        case .pro:
+            value = UserDefaults(suiteName: "de.appsolute.mamppro")?.integer(forKey: "portMySQL") ?? 0
+        case .local:
+            value = 0
+        }
+        return value > 0 ? value : 8889
+    }
+}
+
+enum DatabaseTransport: String, CaseIterable, Identifiable {
+    case socket, tcp
+    var id: Self { self }
+    var title: String { self == .socket ? "Unix socket" : "TCP · localhost" }
+}
+
+enum DatabaseClient: String, CaseIterable, Identifiable {
+    case auto, mysql8 = "80", mysql57 = "57"
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .auto: "Automatic"
+        case .mysql8: "MySQL 8.0"
+        case .mysql57: "MySQL 5.7"
+        }
+    }
+}
+
+struct DatabaseSchema: Identifiable, Equatable {
+    let name: String
+    let encoding: String
+    let collation: String
+    var id: String { name }
+
+    var canRestore: Bool {
+        let canonical = name.lowercased()
+        return !["mysql", "sys", "information_schema", "performance_schema", "ndbinfo"].contains(canonical)
+            && !canonical.hasPrefix("mamp_restore_internal_")
+    }
+}
+
+struct DatabaseServer {
+    let identifier: String
+    let version: String
+    let directory: String
+}
+
+struct DatabaseSnapshot: Identifiable {
+    let id: String
+    let server: String
+    let name: String
+    let wasPresent: Bool
+    let date: Date
+    let cause: String
+}
+
+struct DatabaseDestination: Equatable {
+    let name: String
+    let encoding: String
+    let collation: String
+    let exists: Bool
+
+    init(schema: DatabaseSchema) {
+        self.init(name: schema.name, encoding: schema.encoding, collation: schema.collation, exists: true)
+    }
+
+    init(name: String, encoding: String, collation: String, exists: Bool = false) {
+        self.name = name
+        self.encoding = encoding
+        self.collation = collation
+        self.exists = exists
+    }
+}
+
+struct DatabaseTransferConnection: Equatable {
+    let arguments: [String]
+    let identifier: String
+    let passwordLine: String
+}
+
+struct DatabaseImportOptions: Equatable {
+    var encoding = "utf8mb4"
+    var packet = "default"
+    var skipForeignKeyChecks = false
+
+    var arguments: [String] { [encoding, packet, skipForeignKeyChecks ? "skip" : "preserve"] }
+}
+
+enum DatabaseSource: Equatable {
+    case file(URL)
+    case schema(String, DatabaseTransferConnection)
+
+    var label: String {
+        switch self {
+        case let .file(url): url.lastPathComponent
+        case let .schema(name, _): name
+        }
+    }
+
+    var defaultFilename: String {
+        switch self {
+        case let .file(url): url.lastPathComponent
+        case let .schema(name, _): name + ".sql"
+        }
+    }
+}
+
+enum DatabaseAction: Identifiable {
+    case restore(DatabaseDestination, DatabaseSource, sync: Bool, options: DatabaseImportOptions = .init())
+    case export(DatabaseSource, URL)
+    case revert(DatabaseSnapshot)
+
+    var id: String {
+        switch self {
+        case let .restore(target, source, _ , _): target.name + "|" + source.label
+        case let .export(_, url): url.path
+        case let .revert(snapshot): snapshot.id
+        }
+    }
+
+    var verb: String {
+        switch self {
+        case let .restore(target, _, sync, _): target.exists ? "Replace Database" : (sync ? "Sync Database" : "Restore Database")
+        case .export: "Export SQL"
+        case .revert: "Revert Database"
+        }
+    }
+
+    var details: String {
+        switch self {
+        case let .restore(target, source, _, _):
+            if target.exists {
+                "Replace \(target.name) with \(source.label)? The current database will be backed up first. Pause anything writing to \(target.name) while this runs."
+            } else {
+                "Create \(target.name) from \(source.label)? A revert point will let you remove the new database later."
+            }
+        case let .export(source, url):
+            "Export \(source.label) to \(url.lastPathComponent)? Choose a new filename if the destination already exists."
+        case let .revert(snapshot):
+            if snapshot.wasPresent {
+                "Replace \(snapshot.name) with its saved state? The current database, if present, will be backed up first."
+            } else {
+                "Remove \(snapshot.name) to restore its previous absent state? Its current contents will be backed up first."
+            }
+        }
+    }
+
+    var needsDestinationConnection: Bool {
+        if case .export = self { return false }
+        return true
+    }
+}
+
+@MainActor
+@Observable
+final class DatabaseModel {
+    private(set) var availableEditions: [DatabaseEdition] = []
+    var edition: DatabaseEdition = .mamp
+    var transport: DatabaseTransport = .socket
+    var socket = "/Applications/MAMP/tmp/mysql/mysql.sock"
+    var tcpPort = String(DatabaseEdition.mamp.port)
+    var username = "root"
+    var password = ""
+    var client = DatabaseClient.auto
+
+    private(set) var server: DatabaseServer?
+    private(set) var schemas: [DatabaseSchema] = []
+    private(set) var collations: [String: [String]] = [:]
+    private(set) var snapshots: [DatabaseSnapshot] = []
+    private(set) var status = ""
+    private(set) var output = ""
+    private(set) var busy = false
+    private(set) var didFail = false
+    private var catalogConnection: [String]?
+    private(set) var scheduledTime: Date?
+    @ObservationIgnored private var scheduledTask: Task<Void, Never>?
+
+    var connectionArguments: [String] {
+        [edition.rawValue, transport.rawValue,
+         transport == .socket ? socket : tcpPort, username, client.rawValue]
+    }
+
+    var connected: Bool { server != nil && catalogConnection == connectionArguments }
+    var transferConnection: DatabaseTransferConnection? {
+        guard connected, let server, let passwordLine = try? credentialInput() else { return nil }
+        return DatabaseTransferConnection(arguments: connectionArguments, identifier: server.identifier, passwordLine: passwordLine)
+    }
+
+    var restorePoints: [DatabaseSnapshot] {
+        guard let server else { return [] }
+        return snapshots.filter { $0.server == server.identifier }
+    }
+
+    func configureInstallations(_ supported: [Edition]) {
+        availableEditions = supported.compactMap { DatabaseEdition(rawValue: $0.rawValue) }
+        if !availableEditions.isEmpty { availableEditions.append(.local) }
+        if !availableEditions.contains(edition), let available = availableEditions.first {
+            chooseEdition(available)
+        }
+    }
+
+    func chooseEdition(_ value: DatabaseEdition) {
+        guard value != edition, availableEditions.contains(value) else { return }
+        edition = value
+        tcpPort = String(value.port)
+        if value != .local { socket = "/Applications/MAMP/tmp/mysql/mysql.sock" }
+        clearConnection()
+    }
+
+    func clearConnection() {
+        server = nil
+        catalogConnection = nil
+        schemas = []
+        collations = [:]
+    }
+
+    func connect() async {
+        guard !busy, !username.isEmpty, availableEditions.contains(edition) else { return }
+        busy = true
+        didFail = false
+        status = "Connecting to MySQL…"
+        output = ""
+        clearConnection()
+        defer { busy = false }
+        do {
+            try await queryCatalog(with: connectionArguments)
+            try await loadHistory()
+            status = "Connected to MySQL \(server?.version ?? "")"
+        } catch {
+            clearConnection()
+            didFail = true
+            status = "Could not connect to MySQL."
+            output = error.localizedDescription
+        }
+    }
+
+    func schedule(_ action: DatabaseAction, at date: Date) {
+        guard date > Date(), scheduledTask == nil else { return }
+        let destination = transferConnection
+        let interval = date.timeIntervalSinceNow
+        scheduledTime = date
+        status = "Sync scheduled for \(date.formatted(date: .abbreviated, time: .shortened))."
+        scheduledTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+            guard let self else { return }
+            self.scheduledTask = nil
+            self.scheduledTime = nil
+            guard !self.busy, !action.needsDestinationConnection || self.transferConnection == destination else {
+                self.didFail = true
+                self.status = "Scheduled sync skipped because the connection changed or another operation is running."
+                return
+            }
+            await self.perform(action)
+        }
+    }
+
+    func cancelSchedule() {
+        scheduledTask?.cancel()
+        scheduledTask = nil
+        scheduledTime = nil
+        status = "Scheduled sync canceled."
+    }
+
+    func perform(_ action: DatabaseAction) async {
+        let destination = transferConnection
+        guard !busy, !action.needsDestinationConnection || destination != nil else { return }
+        busy = true
+        status = "Running \(action.verb.lowercased())…"
+        didFail = false
+        output = ""
+        defer { busy = false }
+        do {
+            switch action {
+            case let .export(source, url):
+                try await export(source, to: url)
+            case let .restore(target, source, sync, options):
+                guard let destination else { return }
+                try await restore(target, from: source, using: destination, sync: sync, options: options)
+            case let .revert(snapshot):
+                guard let destination else { return }
+                try await runDatabase(["revert"] + destination.arguments + [snapshot.id], input: destination.passwordLine)
+            }
+            status = "Database operation complete."
+        } catch {
+            didFail = true
+            status = "Operation stopped. Review the details below."
+            append(error.localizedDescription)
+        }
+        if let destination, action.needsDestinationConnection {
+            if (try? await queryCatalog(with: destination.arguments)) == nil { clearConnection() }
+            try? await loadHistory()
+        }
+    }
+
+    private func restore(_ target: DatabaseDestination, from source: DatabaseSource,
+                         using connection: DatabaseTransferConnection, sync: Bool,
+                         options: DatabaseImportOptions) async throws {
+        let sourceArguments: [String]
+        var scopedFile: URL?
+        var workingDirectory: URL?
+        defer {
+            scopedFile?.stopAccessingSecurityScopedResource()
+            if let workingDirectory { try? FileManager.default.removeItem(at: workingDirectory) }
+        }
+        switch source {
+        case let .file(url):
+            if url.startAccessingSecurityScopedResource() { scopedFile = url }
+            sourceArguments = ["file", url.path]
+        case let .schema(name, sourceConnection):
+            if sourceConnection.identifier == connection.identifier {
+                sourceArguments = ["schema", name]
+            } else {
+                let directory = try transferDirectory(in: FileManager.default.temporaryDirectory)
+                workingDirectory = directory
+                let dump = directory.appendingPathComponent("source.sql")
+                try await createExport(of: source, at: dump)
+                sourceArguments = ["file", dump.path]
+            }
+        }
+        let command = ["restore"] + connection.arguments + [target.name, target.encoding, target.collation]
+            + sourceArguments + [sync ? "sync" : "restore", target.exists ? "replace" : "new", connection.identifier]
+            + options.arguments
+        try await runDatabase(command, input: connection.passwordLine)
+    }
+
+    private func export(_ source: DatabaseSource, to destination: URL) async throws {
+        let parent = destination.deletingLastPathComponent()
+        let accessing = parent.startAccessingSecurityScopedResource()
+        defer { if accessing { parent.stopAccessingSecurityScopedResource() } }
+        let directory = try transferDirectory(in: parent)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let staged = directory.appendingPathComponent("export.sql")
+        try await createExport(of: source, at: staged)
+        // Moving within the output directory keeps a partial dump out of the requested destination.
+        try FileManager.default.moveItem(at: staged, to: destination)
+        append("Saved \(destination.path).")
+    }
+
+    private func transferDirectory(in parent: URL) throws -> URL {
+        let directory = parent.appendingPathComponent(".mamp-media-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        return directory
+    }
+
+    private func createExport(of source: DatabaseSource, at staging: URL) async throws {
+        switch source {
+        case let .file(url):
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            try FileManager.default.copyItem(at: url, to: staging)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+        case let .schema(name, sourceConnection):
+            guard FileManager.default.createFile(atPath: staging.path, contents: nil,
+                                                 attributes: [.posixPermissions: 0o600]) else {
+                throw SetupProcess.Failure.command("Could not create a temporary export file.")
+            }
+            try await runDatabase(["export"] + sourceConnection.arguments
+                                  + [name, sourceConnection.identifier, staging.path], input: sourceConnection.passwordLine)
+        }
+    }
+
+    private func runDatabase(_ command: [String], input: String) async throws {
+        let code = try await SetupProcess.runScript("database", command, input: input) { [weak self] line in
+            self?.append(line)
+        }
+        if code != 0 { throw SetupProcess.Failure.command("MySQL operation exited with status \(code).") }
+    }
+
+    private func credentialInput() throws -> String {
+        guard !password.contains(where: \.isNewline), !password.contains("\0") else {
+            throw SetupProcess.Failure.command("Enter a password without line breaks or null characters.")
+        }
+        return password + "\n"
+    }
+
+    private func append(_ line: String) {
+        output += line + "\n"
+        if output.utf8.count > 48_000 { output = String(output.suffix(24_000)) }
+    }
+
+    private func queryCatalog(with arguments: [String]) async throws {
+        var result: [String] = []
+        let code = try await SetupProcess.runScript(
+            "database", ["catalog"] + arguments, input: credentialInput()
+        ) { result.append($0) }
+        guard code == 0 else { throw SetupProcess.Failure.command(result.joined(separator: "\n")) }
+        var current: DatabaseServer?
+        var loaded: [DatabaseSchema] = []
+        var encodings: [String: [String]] = [:]
+        for line in result {
+            let fields = line.components(separatedBy: "\t")
+            if fields.count == 4 && fields[0] == "server" {
+                current = DatabaseServer(identifier: fields[1], version: fields[2], directory: fields[3])
+            } else if fields.count == 4 && fields[0] == "schema" {
+                loaded.append(DatabaseSchema(name: fields[1], encoding: fields[2], collation: fields[3]))
+            } else if fields.count == 3 && fields[0] == "collation" {
+                encodings[fields[1], default: []].append(fields[2])
+            }
+        }
+        guard let current else { throw SetupProcess.Failure.command("MySQL did not return a server identity.") }
+        server = current
+        schemas = loaded
+        collations = encodings
+        catalogConnection = arguments
+    }
+
+    private func loadHistory() async throws {
+        var loaded: [DatabaseSnapshot] = []
+        let formatter = ISO8601DateFormatter()
+        let code = try await SetupProcess.runScript("database", ["history"]) { line in
+            let values = line.components(separatedBy: "\t")
+            guard values.count == 9, let date = formatter.date(from: values[6]) else { return }
+            loaded.append(DatabaseSnapshot(id: values[0], server: values[1], name: values[2],
+                                           wasPresent: values[3] == "present", date: date, cause: values[7]))
+        }
+        guard code == 0 else { throw SetupProcess.Failure.command("The restore point history could not be read.") }
+        snapshots = loaded.sorted { $0.date > $1.date }
+    }
+}

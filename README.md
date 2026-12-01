@@ -9,7 +9,7 @@ A macOS utility for preparing MAMP and MAMP PRO PHP installations and working wi
 - macOS 26 or later.
 - MAMP or MAMP PRO 7.0 or later. The app supports the standard installation paths.
 - MySQL must be running to browse, restore, sync, or revert databases.
-- Homebrew is used when FFmpeg and FFprobe need installation. Apple’s command-line developer tools are needed if GMP must be built.
+- Homebrew is required for PHP and media setup. Apple’s command-line developer tools are needed if GMP must be built.
 
 ## PHP setup
 
@@ -19,7 +19,7 @@ Choose MAMP, MAMP PRO, or Both and select an installed PHP version. Select GMP, 
 
 Open **Database** in the menu bar or main window toolbar.
 
-- **Restore Database** accepts a single MySQL-compatible `.sql` or `.sql.gz` dump. Choose a client, optional input encoding, client packet size, or foreign-key behavior, then choose a connection and database. **Start Restore** opens a confirmation before applying any change.
+- **Restore Database** accepts a single MySQL-compatible `.sql` or `.sql.gz` dump. Choose a client, optional input encoding, client packet size, or foreign-key behavior, then choose a connection and database. The connection shows **Socket Path** and **TCP Port** together. Select **Socket** for a Unix socket or **TCP** for a loopback connection. **Start Restore** opens a confirmation before applying any change.
 - **Sync Database** has independent **From** and **To** selectors. The source can be a local MySQL database, a SQL dump, or a SQL dump selected from a folder. The destination can be a local MySQL database or a new SQL output file. Connect to both servers separately when copying across local MySQL instances.
 - **Schedule** runs one configured sync while the app stays open. The schedule and connection credentials are held in memory for that session. Use **Scheduled Sync** to cancel it before it runs.
 - **New Database** lets you choose a name, encoding and collation. The database is created when you confirm the restore or sync.
@@ -27,7 +27,13 @@ Open **Database** in the menu bar or main window toolbar.
 
 The Help menu contains the built-in guides. PostgreSQL and SQLite data need a MySQL-compatible export.
 
-## Updates
+## Homebrew
+
+Open **Homebrew → Check for Homebrew Updates** to compare the installed version with the latest official Homebrew GitHub release. On Apple silicon, the app downloads the official `Homebrew.pkg`, checks its SHA-256 digest, Developer ID Installer signature, and Apple notarization, then offers **Open Installer**. Complete the installation in the macOS Installer and select **Check Again** to refresh the installed version.
+
+On Intel, the menu still checks versions. Use the [official Homebrew installation guide](https://docs.brew.sh/Installation) for setup on that architecture.
+
+## App updates
 
 Use **MAMP Media Setup → Check for Updates**. The app uses [Sparkle](https://sparkle-project.org/) for release notes, download progress, archive verification, extraction, and install-and-relaunch. Automatic checks and installations are off by default and can be enabled using Sparkle’s update controls.
 

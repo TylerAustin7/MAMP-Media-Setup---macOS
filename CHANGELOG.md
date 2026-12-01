@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4 · 2026-11-30
+
+- Show Socket Path and TCP Port together in the database connection form.
+- Require Homebrew for PHP and media setup and show its detected version in System Requirements.
+- Add Homebrew version checks, download progress, and Apple Installer handoff for the official signed and notarized GitHub package.
+
 ## 1.3 · 2026-11-30
 
 - Refined the Restore Database, Sync Database, and New Database sheets.

@@ -1,0 +1,398 @@
+import SwiftUI
+
+@main
+struct MAMPMediaSetupApp: App {
+    @NSApplicationDelegateAdaptor(AppTerminationDelegate.self) private var termination
+    @StateObject private var updater = AppUpdater()
+    @State private var model = SetupModel()
+    @State private var database = DatabaseModel()
+    @State private var homebrew = HomebrewModel()
+    @State private var sheet: SetupSheet?
+    @State private var helpTopic = HelpTopic.overview
+    @State private var showingDatabaseHelp = false
+
+    var body: some Scene {
+        Window("MAMP Media Setup", id: "setup") {
+            SetupView(model: model, homebrew: homebrew,
+                      showRequirements: { openHelp(.requirements) }, showHomebrew: openHomebrew)
+                .task { await homebrew.detectInstallation() }
+                .task {
+                    termination.operationInProgress = { model.isBusy || database.busy }
+                    await model.discoverIfNeeded()
+                }
+                .frame(minWidth: 720, minHeight: 600)
+                .toolbar {
+                    ToolbarItem {
+                        Menu {
+                            DatabaseMenuActions(open: openDatabase)
+                        } label: {
+                            Label("Database", systemImage: "cylinder")
+                        }
+                        .disabled(!canOpenDatabase)
+                    }
+                }
+                .sheet(item: $sheet, onDismiss: { showingDatabaseHelp = false }) { route in
+                    switch route {
+                    case .help:
+                        helpSheet
+                    case .homebrew:
+                        HomebrewSheet(model: homebrew)
+                    case let .database(mode):
+                        DatabaseDialog(model: database, mode: mode)
+                            .sheet(isPresented: $showingDatabaseHelp) { helpSheet }
+                    }
+                }
+        }
+        .defaultSize(width: 850, height: 700)
+        .commands {
+            SetupMenuCommands(
+                canOpenDatabase: canOpenDatabase,
+                canCheckForUpdates: updater.canCheck && !model.isBusy && !database.busy,
+                checkForUpdates: updater.checkForUpdates,
+                openDatabase: openDatabase,
+                canOpenHomebrew: sheet == nil && !model.isBusy,
+                openHomebrew: openHomebrew,
+                openHelp: openHelp
+            )
+        }
+    }
+
+    private var canOpenDatabase: Bool { sheet == nil && !model.installedEditions.isEmpty }
+
+    private var helpSheet: some View {
+        DatabaseHelpSheet(topic: $helpTopic, installedVersions: model.installationVersions,
+                          didScan: model.didScanInstallations,
+                          homebrewStatus: homebrew.installedVersion ?? (homebrew.didScan ? "Not installed" : "Checking…"))
+    }
+
+    private func openDatabase(_ mode: DatabaseSheet) {
+        guard canOpenDatabase else { return }
+        database.configureInstallations(model.installedEditions)
+        sheet = .database(mode)
+    }
+
+    private func openHomebrew() {
+        guard sheet == nil, !model.isBusy else { return }
+        sheet = .homebrew
+    }
+
+    private func openHelp(_ topic: HelpTopic) {
+        helpTopic = topic
+        if case .database? = sheet {
+            showingDatabaseHelp = true
+        } else if sheet == nil {
+            sheet = .help
+        }
+    }
+}
+
+private enum SetupSheet: Identifiable {
+    case database(DatabaseSheet)
+    case help
+    case homebrew
+
+    var id: String {
+        switch self {
+        case let .database(mode): "database-" + mode.rawValue
+        case .help: "help"
+        case .homebrew: "homebrew"
+        }
+    }
+}
+
+private struct DatabaseMenuActions: View {
+    let open: (DatabaseSheet) -> Void
+
+    var body: some View {
+        Button("Restore Database…") { open(.restore) }
+        Button("Sync Database…") { open(.sync) }
+        Divider()
+        Button("Revert Restore…") { open(.revert) }
+    }
+}
+
+private struct SetupMenuCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
+    let canOpenDatabase: Bool
+    let canCheckForUpdates: Bool
+    let checkForUpdates: () -> Void
+    let openDatabase: (DatabaseSheet) -> Void
+    let canOpenHomebrew: Bool
+    let openHomebrew: () -> Void
+    let openHelp: (HelpTopic) -> Void
+
+    var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…", action: checkForUpdates)
+                .disabled(!canCheckForUpdates)
+        }
+        CommandMenu("Homebrew") {
+            Button("Check for Homebrew Updates…") {
+                openWindow(id: "setup")
+                openHomebrew()
+            }
+            .disabled(!canOpenHomebrew)
+        }
+        CommandMenu("Database") {
+            DatabaseMenuActions { mode in
+                openWindow(id: "setup")
+                openDatabase(mode)
+            }
+            .disabled(!canOpenDatabase)
+        }
+        CommandGroup(replacing: .help) {
+            Button("MAMP Media Setup Help…") { presentHelp(.overview) }
+                .keyboardShortcut("?", modifiers: .command)
+            Button("How To…") { presentHelp(.howTo) }
+            Divider()
+            Button("System Requirements…") { presentHelp(.requirements) }
+            if let site = SetupBundleMetadata.website {
+                Button("Developer Website") { openURL(site) }
+            }
+            if let source = SetupBundleMetadata.sourceRepository {
+                Button("GitHub Source") { openURL(source) }
+            }
+        }
+    }
+
+    private func presentHelp(_ topic: HelpTopic) {
+        openWindow(id: "setup")
+        openHelp(topic)
+    }
+}
+
+struct SetupView: View {
+    @Bindable var model: SetupModel
+    let homebrew: HomebrewModel
+    let showRequirements: () -> Void
+    let showHomebrew: () -> Void
+    private let accent = Color(red: 0.13, green: 0.61, blue: 0.58)
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 23) {
+                header
+                if model.didScanInstallations && model.installedEditions.isEmpty {
+                    compatibilityPanel
+                } else if homebrew.didScan && homebrew.installedVersion == nil {
+                    homebrewPanel
+                } else {
+                    HStack(alignment: .top, spacing: 18) {
+                        targetPanel.frame(maxWidth: .infinity, alignment: .leading)
+                        changesPanel.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    controls
+                    details
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 1010)
+            .frame(maxWidth: .infinity)
+        }
+        .background(.background)
+        .tint(accent)
+    }
+
+    private var header: some View {
+        HStack(spacing: 17) {
+            Image(systemName: "server.rack")
+                .font(.system(size: 27, weight: .medium))
+                .foregroundStyle(accent)
+                .frame(width: 61, height: 61)
+                .background(accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MAMP Media Setup")
+                    .font(.system(size: 32, weight: .semibold))
+                Text("Configure PHP extensions, video tools, and large uploads after a MAMP update.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var compatibilityPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Compatible MAMP installation required", systemImage: "exclamationmark.circle")
+                .font(.headline)
+            Text("Install MAMP or MAMP PRO \(SetupBundleMetadata.minimumMAMPVersion) or later to use the setup and database tools.")
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Refresh Installations") { Task { await model.discover() } }
+                    .disabled(model.isBusy)
+                Button("System Requirements…", action: showRequirements)
+            }
+        }
+        .panel()
+    }
+
+    private var homebrewPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Homebrew required", systemImage: "shippingbox")
+                .font(.headline)
+            Text("Install Homebrew to apply PHP and media setup changes.")
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Install Homebrew…", action: showHomebrew)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isBusy)
+                Button("System Requirements…", action: showRequirements)
+            }
+        }
+        .panel()
+    }
+
+    private var targetPanel: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text("Installation").font(.headline)
+            Picker("Edition", selection: $model.edition) {
+                ForEach(model.editionChoices) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("MAMP edition")
+            Picker("PHP version", selection: $model.version) {
+                if model.versions.isEmpty { Text("No versions found").tag("") }
+                ForEach(model.versions, id: \.self) { version in
+                    Text(version == model.activeVersion ? "\(version) · MAMP default" : version)
+                        .tag(version)
+                }
+            }
+            .pickerStyle(.menu)
+            if !model.version.isEmpty {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(model.phpPath)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button { model.copy(model.phpPath) } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Copy PHP CLI path")
+                    .accessibilityLabel("Copy PHP CLI path")
+                }
+            }
+            Button {
+                Task { await model.discover() }
+            } label: {
+                Label("Refresh installations", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.link)
+        }
+        .disabled(model.isBusy)
+        .panel()
+    }
+
+    private var changesPanel: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Text("Changes to apply").font(.headline)
+            ForEach(Capability.allCases) { capability in
+                Toggle(isOn: Binding(
+                    get: { model.selected.contains(capability) },
+                    set: { enabled in
+                        if enabled { model.selected.insert(capability) }
+                        else { model.selected.remove(capability) }
+                    }
+                )) {
+                    HStack(alignment: .top, spacing: 9) {
+                        Image(systemName: capability.icon)
+                            .foregroundStyle(accent)
+                            .frame(width: 18)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(capability.title).font(.subheadline.weight(.medium))
+                            Text(capability.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .toggleStyle(.checkbox)
+            }
+        }
+        .disabled(model.isBusy)
+        .panel()
+    }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            Button("Inspect configuration") { Task { await model.inspect() } }
+                .disabled(model.isBusy || model.version.isEmpty)
+            Menu {
+                ForEach(model.installedEditions) { edition in
+                    Button(edition.title) { model.open(edition) }
+                }
+            } label: {
+                Label("Open MAMP", systemImage: "arrow.up.right.square")
+            }
+            .fixedSize()
+            .disabled(model.installedEditions.isEmpty || model.isBusy)
+            Spacer()
+            Button { Task { await model.apply() } } label: {
+                Label("Apply selected changes", systemImage: "checkmark.circle")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(model.isBusy || model.version.isEmpty || model.selected.isEmpty || homebrew.installedVersion == nil)
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                if model.isBusy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: statusIcon)
+                        .foregroundStyle(statusColor)
+                        .accessibilityHidden(true)
+                }
+                Text(model.status).font(.subheadline.weight(.medium))
+            }
+            if !model.output.isEmpty {
+                ScrollView {
+                    Text(model.output.trimmingCharacters(in: .newlines))
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                        .padding(12)
+                }
+                .frame(minHeight: 108, idealHeight: 137, maxHeight: 190)
+                .background(.background, in: RoundedRectangle(cornerRadius: 9))
+            }
+        }
+        .panel()
+    }
+
+    private var statusIcon: String {
+        switch model.outcome {
+        case .neutral: "info.circle"
+        case .success: "checkmark.circle"
+        case .failure: "exclamationmark.circle"
+        }
+    }
+
+    private var statusColor: Color {
+        switch model.outcome {
+        case .neutral: .secondary
+        case .success: accent
+        case .failure: .orange
+        }
+    }
+}
+
+private extension View {
+    func panel() -> some View {
+        padding(17)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(.quaternary.opacity(0.52), in: RoundedRectangle(cornerRadius: 13))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13)
+                    .strokeBorder(.quaternary.opacity(0.7))
+                    .allowsHitTesting(false)
+            }
+    }
+}

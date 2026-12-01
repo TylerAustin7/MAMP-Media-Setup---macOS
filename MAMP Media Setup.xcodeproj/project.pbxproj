@@ -1,0 +1,264 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A81F170B2AA1000100000011 /* MAMPMediaSetupApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000012 /* MAMPMediaSetupApp.swift */; };
+		A81F170B2AA1000100000013 /* SetupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000014 /* SetupModel.swift */; };
+		A81F170B2AA1000100000015 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000016 /* Resources */; };
+		A81F170B2AA1000100000061 /* DatabaseModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000062 /* DatabaseModel.swift */; };
+		A81F170B2AA1000100000063 /* DatabaseSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000064 /* DatabaseSheets.swift */; };
+		A81F170B2AA1000100000065 /* DatabaseHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000066 /* DatabaseHelp.swift */; };
+		A81F170B2AA1000100000070 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000071 /* AppIcon.icns */; };
+		A81F170B2AA1000100000080 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000081 /* AppUpdater.swift */; };
+		A81F170B2AA1000100000082 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A81F170B2AA1000100000084 /* Sparkle */; };
+		A81F170B2AA1000100000090 /* HomebrewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000091 /* HomebrewModel.swift */; };
+		A81F170B2AA1000100000092 /* HomebrewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000093 /* HomebrewSheet.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A81F170B2AA1000100000008 /* MAMP Media Setup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MAMP Media Setup.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A81F170B2AA1000100000012 /* MAMPMediaSetupApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MAMPMediaSetupApp.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000014 /* SetupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupModel.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000016 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources; sourceTree = "<group>"; };
+		A81F170B2AA1000100000062 /* DatabaseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseModel.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000064 /* DatabaseSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseSheets.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000066 /* DatabaseHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseHelp.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000071 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		A81F170B2AA1000100000072 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A81F170B2AA1000100000081 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000091 /* HomebrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewModel.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000093 /* HomebrewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewSheet.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A81F170B2AA1000100000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A81F170B2AA1000100000082 /* Sparkle in Frameworks */,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A81F170B2AA1000100000002 = {
+			isa = PBXGroup;
+			children = (
+				A81F170B2AA1000100000009 /* MAMPMediaSetup */,
+				A81F170B2AA1000100000073 /* AppMetadata */,
+				A81F170B2AA1000100000007 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A81F170B2AA1000100000007 /* Products */ = {
+			isa = PBXGroup;
+			children = (A81F170B2AA1000100000008 /* MAMP Media Setup.app */,);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A81F170B2AA1000100000009 /* MAMPMediaSetup */ = {
+			isa = PBXGroup;
+			children = (
+				A81F170B2AA1000100000012 /* MAMPMediaSetupApp.swift */,
+				A81F170B2AA1000100000014 /* SetupModel.swift */,
+				A81F170B2AA1000100000062 /* DatabaseModel.swift */,
+				A81F170B2AA1000100000064 /* DatabaseSheets.swift */,
+				A81F170B2AA1000100000066 /* DatabaseHelp.swift */,
+				A81F170B2AA1000100000081 /* AppUpdater.swift */,
+				A81F170B2AA1000100000091 /* HomebrewModel.swift */,
+				A81F170B2AA1000100000093 /* HomebrewSheet.swift */,
+				A81F170B2AA1000100000016 /* Resources */,
+			);
+			name = MAMPMediaSetup;
+			path = Sources/MAMPMediaSetup;
+			sourceTree = "<group>";
+		};
+		A81F170B2AA1000100000073 /* AppMetadata */ = {
+			isa = PBXGroup;
+			children = (
+				A81F170B2AA1000100000071 /* AppIcon.icns */,
+				A81F170B2AA1000100000072 /* Info.plist */,
+			);
+			path = AppMetadata;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A81F170B2AA1000100000003 /* MAMP Media Setup */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A81F170B2AA1000100000018 /* Build configuration list for PBXNativeTarget "MAMP Media Setup" */;
+			buildPhases = (
+				A81F170B2AA1000100000004 /* Sources */,
+				A81F170B2AA1000100000005 /* Frameworks */,
+				A81F170B2AA1000100000006 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = "MAMP Media Setup";
+			packageProductDependencies = (A81F170B2AA1000100000084 /* Sparkle */,);
+			productName = "MAMP Media Setup";
+			productReference = A81F170B2AA1000100000008 /* MAMP Media Setup.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A81F170B2AA1000100000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					A81F170B2AA1000100000003 = {CreatedOnToolsVersion = 27.2;};
+				};
+			};
+			buildConfigurationList = A81F170B2AA1000100000017 /* Build configuration list for PBXProject "MAMP Media Setup" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base,);
+			mainGroup = A81F170B2AA1000100000002;
+			productRefGroup = A81F170B2AA1000100000007 /* Products */;
+			packageReferences = (A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */,);
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A81F170B2AA1000100000003 /* MAMP Media Setup */,);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A81F170B2AA1000100000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A81F170B2AA1000100000015 /* Resources in Resources */,
+				A81F170B2AA1000100000070 /* AppIcon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A81F170B2AA1000100000004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A81F170B2AA1000100000011 /* MAMPMediaSetupApp.swift in Sources */,
+				A81F170B2AA1000100000061 /* DatabaseModel.swift in Sources */,
+				A81F170B2AA1000100000063 /* DatabaseSheets.swift in Sources */,
+				A81F170B2AA1000100000065 /* DatabaseHelp.swift in Sources */,
+				A81F170B2AA1000100000080 /* AppUpdater.swift in Sources */,
+				A81F170B2AA1000100000090 /* HomebrewModel.swift in Sources */,
+				A81F170B2AA1000100000092 /* HomebrewSheet.swift in Sources */,
+				A81F170B2AA1000100000013 /* SetupModel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A81F170B2AA1000100000019 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A81F170B2AA1000100000020 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A81F170B2AA1000100000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXECUTABLE_NAME = MAMPMediaSetup;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppMetadata/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup";
+				PRODUCT_MODULE_NAME = MAMPMediaSetup;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		A81F170B2AA1000100000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 5;
+				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				EXECUTABLE_NAME = MAMPMediaSetup;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppMetadata/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				MARKETING_VERSION = 1.4;
+				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup";
+				PRODUCT_MODULE_NAME = MAMPMediaSetup;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A81F170B2AA1000100000017 /* Build configuration list for PBXProject "MAMP Media Setup" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A81F170B2AA1000100000019 /* Debug */, A81F170B2AA1000100000020 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A81F170B2AA1000100000018 /* Build configuration list for PBXNativeTarget "MAMP Media Setup" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A81F170B2AA1000100000021 /* Debug */, A81F170B2AA1000100000022 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+/* Begin XCRemoteSwiftPackageReference section */
+		A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {kind = exactVersion; version = 2.10.1;};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A81F170B2AA1000100000084 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A81F170B2AA1000100000001 /* Project object */;
+}

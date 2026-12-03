@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10 · 2026-12-03
+
+- Signed MAMP Media Setup and its Safari extension with Developer ID for distribution outside the Mac App Store.
+- Added Apple's notarization ticket to the app distributed through GitHub and Sparkle.
+
 ## 1.9 · 2026-12-03
 
 - Published the XenForo friendly-URL setup for Apache, including site-specific .htaccess support and preservation of existing rules.

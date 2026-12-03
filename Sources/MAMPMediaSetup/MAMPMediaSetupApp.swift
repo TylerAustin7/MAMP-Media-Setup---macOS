@@ -7,6 +7,9 @@ struct MAMPMediaSetupApp: App {
     @State private var model = SetupModel()
     @State private var database = DatabaseModel()
     @State private var homebrew = HomebrewModel()
+    @State private var sslManager = SSLManagerModel()
+    @State private var backup = BackupModel()
+    @State private var friendlyURLs = FriendlyURLModel()
     @State private var sheet: SetupSheet?
     @State private var helpTopic = HelpTopic.overview
     @State private var showingDatabaseHelp = false
@@ -17,11 +20,19 @@ struct MAMPMediaSetupApp: App {
                       showRequirements: { openHelp(.requirements) }, showHomebrew: openHomebrew)
                 .task { await homebrew.detectInstallation() }
                 .task {
-                    termination.operationInProgress = { model.isBusy || database.busy }
+                    termination.operationInProgress = { model.isBusy || database.busy || sslManager.working || backup.busy || friendlyURLs.working }
                     await model.discoverIfNeeded()
                 }
                 .frame(minWidth: 720, minHeight: 600)
                 .toolbar {
+                    ToolbarItem {
+                        Button(action: openBackup) { Label("Backup & Restore", systemImage: "externaldrive.badge.timemachine") }
+                            .disabled(!canOpenBackup)
+                    }
+                    ToolbarItem {
+                        Button(action: openSSLManager) { Label("SSL Manager", systemImage: "lock.shield") }
+                            .disabled(!canOpenSSLManager)
+                    }
                     ToolbarItem {
                         Menu {
                             DatabaseMenuActions(open: openDatabase)
@@ -37,6 +48,13 @@ struct MAMPMediaSetupApp: App {
                         helpSheet
                     case .homebrew:
                         HomebrewSheet(model: homebrew)
+                    case .ssl:
+                        SSLManagerSheet(manager: sslManager, installed: model.installedEditions)
+                    case .friendlyURLs:
+                        FriendlyURLSheet(model: friendlyURLs, editions: model.installedEditions)
+                    case .backup:
+                        BackupSheet(model: backup, editions: model.installedEditions,
+                                    phpVersions: model.versions, activePHP: model.activeVersion)
                     case let .database(mode):
                         DatabaseDialog(model: database, mode: mode)
                             .sheet(isPresented: $showingDatabaseHelp) { helpSheet }
@@ -47,15 +65,27 @@ struct MAMPMediaSetupApp: App {
         .commands {
             SetupMenuCommands(
                 canOpenDatabase: canOpenDatabase,
-                canCheckForUpdates: updater.canCheck && !model.isBusy && !database.busy,
+                canCheckForUpdates: updater.canCheck && !model.isBusy && !database.busy && !sslManager.working && !backup.busy && !friendlyURLs.working,
                 checkForUpdates: updater.checkForUpdates,
                 openDatabase: openDatabase,
                 canOpenHomebrew: sheet == nil && !model.isBusy,
                 openHomebrew: openHomebrew,
+                canOpenSSLManager: canOpenSSLManager,
+                openSSLManager: openSSLManager,
+                canOpenBackup: canOpenBackup,
+                openBackup: openBackup,
+                canOpenFriendlyURLs: canOpenFriendlyURLs,
+                openFriendlyURLs: openFriendlyURLs,
                 openHelp: openHelp
             )
         }
     }
+
+    private var canOpenFriendlyURLs: Bool { sheet == nil && !model.isBusy && !model.installedEditions.isEmpty }
+
+    private var canOpenBackup: Bool { sheet == nil && !model.isBusy && !database.busy }
+
+    private var canOpenSSLManager: Bool { sheet == nil && !model.isBusy }
 
     private var canOpenDatabase: Bool { sheet == nil && !model.installedEditions.isEmpty }
 
@@ -69,6 +99,24 @@ struct MAMPMediaSetupApp: App {
         guard canOpenDatabase else { return }
         database.configureInstallations(model.installedEditions)
         sheet = .database(mode)
+    }
+
+    private func openBackup() {
+        guard canOpenBackup else { return }
+        backup.clearFeedback()
+        sheet = .backup
+    }
+
+    private func openFriendlyURLs() {
+        guard canOpenFriendlyURLs else { return }
+        friendlyURLs.reset()
+        sheet = .friendlyURLs
+    }
+
+    private func openSSLManager() {
+        guard canOpenSSLManager else { return }
+        sslManager.resetFeedback()
+        sheet = .ssl
     }
 
     private func openHomebrew() {
@@ -90,12 +138,18 @@ private enum SetupSheet: Identifiable {
     case database(DatabaseSheet)
     case help
     case homebrew
+    case ssl
+    case backup
+    case friendlyURLs
 
     var id: String {
         switch self {
         case let .database(mode): "database-" + mode.rawValue
         case .help: "help"
         case .homebrew: "homebrew"
+        case .ssl: "ssl"
+        case .backup: "backup"
+        case .friendlyURLs: "friendlyURLs"
         }
     }
 }
@@ -120,6 +174,12 @@ private struct SetupMenuCommands: Commands {
     let openDatabase: (DatabaseSheet) -> Void
     let canOpenHomebrew: Bool
     let openHomebrew: () -> Void
+    let canOpenSSLManager: Bool
+    let openSSLManager: () -> Void
+    let canOpenBackup: Bool
+    let openBackup: () -> Void
+    let canOpenFriendlyURLs: Bool
+    let openFriendlyURLs: () -> Void
     let openHelp: (HelpTopic) -> Void
 
     var body: some Commands {
@@ -133,6 +193,27 @@ private struct SetupMenuCommands: Commands {
                 openHomebrew()
             }
             .disabled(!canOpenHomebrew)
+        }
+        CommandMenu("Backup") {
+            Button("Backup & Restore…") {
+                openWindow(id: "setup")
+                openBackup()
+            }
+            .disabled(!canOpenBackup)
+        }
+        CommandMenu("Web Server") {
+            Button("XenForo Friendly URLs…") {
+                openWindow(id: "setup")
+                openFriendlyURLs()
+            }
+            .disabled(!canOpenFriendlyURLs)
+        }
+        CommandMenu("SSL") {
+            Button("SSL Manager…") {
+                openWindow(id: "setup")
+                openSSLManager()
+            }
+            .disabled(!canOpenSSLManager)
         }
         CommandMenu("Database") {
             DatabaseMenuActions { mode in

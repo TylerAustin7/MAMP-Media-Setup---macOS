@@ -109,6 +109,9 @@ struct DatabaseHelpSheet: View {
             section("Compatible backups", "Use a logical dump that your MAMP MySQL version can read. A dump that declares several databases, requires a global privilege, or uses unsupported SQL can fail during staging. SQLite files and PostgreSQL dumps require a MySQL-compatible export.")
             section("Before replacing a database", "Pause sites or jobs that write to the destination. MySQL schema changes are applied after a staging import and a backup. A failed write triggers recovery from the saved state.")
             section("Where restore points live", "Backups are stored in your macOS account’s Application Support folder under MAMP Media Setup › Database Backups. They contain database data. The app keeps each point so you can revert after reopening it.")
+            section("Backup & Restore", "Open Backup › Backup & Restore to save site folders, MySQL dumps, PHP settings, and other files in one portable folder. Choose iCloud Drive or an external drive to move a backup. The backup includes instructions for Windows and other computers.")
+            section("XenForo friendly URLs", "Open Web Server › XenForo Friendly URLs to enable Apache rewrite support for a selected XenForo site. After Apache loads the configuration, enable Use full friendly URLs in the XenForo Admin CP’s Search engine optimization options.")
+            section("SSL Manager", "Open SSL › SSL Manager to install and verify HTTPS for MAMP Apache or Nginx. All-users trust uses System Keychain after macOS administrator approval. Use Browser Extensions for the local HTTPS button in Safari or Edge. MAMP PRO can create a new HTTPS site from the manager. For an existing PRO site, attach the generated files under Sites › SSL.")
             section("PHP and media tools", "Use the main Setup window to enable GMP and Imagick, make FFmpeg available, and configure large uploads for a selected PHP version.")
         }
     }

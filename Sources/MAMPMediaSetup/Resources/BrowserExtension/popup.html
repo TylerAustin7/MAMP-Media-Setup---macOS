@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MAMP Local HTTPS</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+</head>
+<body>
+    <h1>MAMP Local HTTPS</h1>
+    <form id="site">
+        <label for="host">Local Host</label>
+        <input id="host" autocomplete="off" spellcheck="false" placeholder="localhost" required>
+        <label for="port">HTTPS Port</label>
+        <input id="port" type="number" min="1" max="65535" value="8443" required>
+        <button type="submit">Open HTTPS</button>
+    </form>
+    <p id="status" role="status"></p>
+</body>
+</html>

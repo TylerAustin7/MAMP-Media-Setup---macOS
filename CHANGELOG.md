@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.9 · 2026-12-03
+
+- Published the XenForo friendly-URL setup for Apache, including site-specific .htaccess support and preservation of existing rules.
+- Included local HTTPS certificate setup, system trust, server reload and verification, and Safari and Microsoft Edge integration.
+- Included portable site, MySQL, and PHP backups with iCloud Drive and external-drive support.
+- Kept the Homebrew and application update checks available from the menu bar.
+
+## 1.8 · 2026-12-03
+
+- Added XenForo friendly-URL setup for Apache in MAMP and MAMP PRO.
+- Added mod_rewrite and site-scoped .htaccess setup with backups and preservation of existing XenForo rules.
+
+## 1.7 · 2026-12-03
+
+- Added optional macOS system-trusted local TLS identities with protected server keys.
+- Added automatic MAMP web server reload, HTTPS certificate verification, and configuration recovery.
+- Added the embedded Safari web extension and a shared Microsoft Edge extension.
+
+## 1.6 · 2026-12-03
+
+- Added portable site, database, PHP, and file backups for MAMP and MAMP PRO.
+- Added verified item restore, database recovery points, and rollback copies for existing folders and PHP settings.
+- Added iCloud Drive and external-drive selection and included cross-platform restore instructions.
+
+## 1.5 · 2026-12-03
+
+- Added SSL Manager for creating local development certificates and configuring MAMP Apache and Nginx HTTPS with validation, backups, and removal.
+- Added native MAMP PRO HTTPS site creation and certificate generation for existing MAMP PRO sites.
+
 ## 1.4 · 2026-11-30
 
 - Show Socket Path and TCP Port together in the database connection form.

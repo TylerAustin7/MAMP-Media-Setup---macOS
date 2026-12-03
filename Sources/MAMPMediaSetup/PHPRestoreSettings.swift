@@ -1,0 +1,137 @@
+import Darwin
+import Foundation
+
+enum PHPRestoreSettings {
+    private static let rules: [String: String] = [
+        "memory_limit": #"^(?:-1|[0-9]{1,12}[KMG]?)$"#,
+        "post_max_size": #"^[0-9]{1,12}[KMG]?$"#,
+        "upload_max_filesize": #"^[0-9]{1,12}[KMG]?$"#,
+        "max_input_vars": #"^[0-9]{1,9}$"#,
+        "max_execution_time": #"^[0-9]{1,9}$"#,
+        "max_input_time": #"^(?:-1|[0-9]{1,9})$"#,
+        "max_file_uploads": #"^[0-9]{1,9}$"#,
+        "display_errors": #"^(?:On|Off|0|1|stderr)$"#,
+        "display_startup_errors": #"^(?:On|Off|0|1)$"#,
+        "log_errors": #"^(?:On|Off|0|1)$"#,
+        "date.timezone": #"^[A-Za-z0-9_./+-]{1,80}$"#,
+        "short_open_tag": #"^(?:On|Off|0|1)$"#,
+        "error_reporting": #"^[A-Za-z0-9_()~&|^! +.-]{1,120}$"#
+    ]
+
+    static func paths(edition: Edition, version: String, mampRoot: URL = URL(fileURLWithPath: "/Applications/MAMP"),
+                      proTemplates: URL = URL.applicationSupportDirectory
+                        .appendingPathComponent("appsolute/MAMP PRO/templates")) throws -> (source: URL, target: URL) {
+        guard version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
+              edition != .both else { throw BackupError("Choose an installed MAMP edition and PHP version.") }
+        let root = mampRoot.appendingPathComponent("bin/php/php\(version)")
+        guard FileManager.default.isExecutableFile(atPath: root.appendingPathComponent("bin/php").path) else {
+            throw BackupError("This PHP version is missing from MAMP.")
+        }
+        let conf = root.appendingPathComponent("conf", isDirectory: true)
+        let standard = conf.appendingPathComponent("php.ini")
+        if edition == .mamp { return (standard, standard) }
+        let target = proTemplates.appendingPathComponent("php\(version).ini.temp")
+        let fallback = conf.appendingPathComponent("php.ini.temp")
+        let unsaved = proTemplates.deletingLastPathComponent()
+            .appendingPathComponent("templates-unsaved/\(target.lastPathComponent)")
+        guard !FileManager.default.fileExists(atPath: unsaved.path) else {
+            throw BackupError("Save the open PHP template in MAMP PRO, then try again.")
+        }
+        return (FileManager.default.fileExists(atPath: target.path) ? target : fallback, target)
+    }
+
+    static func restore(from ini: URL, to paths: (source: URL, target: URL)) throws -> (Int, URL) {
+        let settings = values(in: try read(ini))
+        guard !settings.isEmpty else { throw BackupError("This PHP file contains no supported portable settings.") }
+        let baseline = try read(paths.source)
+        var updated = ""
+        var inGlobal = true
+        var applied = Set<String>()
+        for line in baseline.components(separatedBy: .newlines) {
+            if isScopedSection(line) {
+                if inGlobal { appendMissing(settings, applied: applied, to: &updated) }
+                inGlobal = false
+            }
+            if inGlobal, let (key, _) = assignment(line), let setting = settings[key] {
+                updated += "\(key) = \(setting)\n"
+                applied.insert(key)
+            } else {
+                updated += line + "\n"
+            }
+        }
+        if inGlobal { appendMissing(settings, applied: applied, to: &updated) }
+
+        let manager = FileManager.default
+        let target = paths.target
+        let parent = target.deletingLastPathComponent()
+        try manager.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard try parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw BackupError("The PHP configuration folder must be a regular directory.")
+        }
+        let id = UUID().uuidString
+        let backup = parent.appendingPathComponent("\(target.lastPathComponent).before-restore-\(id.prefix(8))")
+        let stage = parent.appendingPathComponent(".php-restore-\(id)")
+        defer { try? manager.removeItem(at: stage) }
+        let original = Data(baseline.utf8)
+        try original.write(to: backup, options: .withoutOverwriting)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        let mode = (try manager.attributesOfItem(atPath: paths.source.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
+        try Data(updated.utf8).write(to: stage, options: .withoutOverwriting)
+        try manager.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: stage.path)
+        guard Data(try read(paths.source).utf8) == original,
+              paths.source == target || !manager.fileExists(atPath: target.path) else {
+            throw BackupError("The PHP settings changed during restore. Save your open settings and try again.")
+        }
+        guard rename(stage.path, target.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        return (settings.count, backup)
+    }
+
+    private static func read(_ file: URL) throws -> String {
+        let attributes = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
+        guard attributes.isSymbolicLink != true, attributes.isRegularFile == true,
+              attributes.fileSize.map({ $0 <= 4 * 1024 * 1024 }) == true else {
+            throw BackupError("Expected a regular PHP configuration file smaller than 4 MiB.")
+        }
+        return try String(contentsOf: file, encoding: .utf8)
+    }
+
+    private static func values(in contents: String) -> [String: String] {
+        var values: [String: String] = [:]
+        for line in contents.components(separatedBy: .newlines) {
+            if isScopedSection(line) { break }
+            guard let (key, scalar) = assignment(line), let rule = rules[key] else { continue }
+            let raw = scalar.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)[0]
+                .trimmingCharacters(in: .whitespaces)
+            let value = raw.hasPrefix("\"") && raw.hasSuffix("\"") && raw.count >= 2
+                ? String(raw.dropFirst().dropLast()) : raw
+            if value.range(of: rule, options: [.regularExpression, .caseInsensitive]) != nil {
+                values[key] = value
+            } else {
+                values.removeValue(forKey: key)
+            }
+        }
+        return values
+    }
+
+    private static func isScopedSection(_ line: String) -> Bool {
+        let section = line.trimmingCharacters(in: .whitespaces).lowercased()
+        return section.range(of: #"^\[(?:path|host)\s*="#, options: .regularExpression) != nil
+    }
+
+    private static func assignment(_ line: String) -> (String, String)? {
+        guard let separator = line.firstIndex(of: "=") else { return nil }
+        let key = line[..<separator].trimmingCharacters(in: .whitespaces).lowercased()
+        guard rules[key] != nil else { return nil }
+        return (key, String(line[line.index(after: separator)...]))
+    }
+
+    private static func appendMissing(_ values: [String: String], applied: Set<String>, to result: inout String) {
+        let missing = Set(values.keys).subtracting(applied).sorted()
+        guard !missing.isEmpty else { return }
+        result += "\n; Settings restored by MAMP Media Setup\n"
+        for key in missing { result += "\(key) = \(values[key]!)\n" }
+        result += "\n"
+    }
+}

@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font: 13px system-ui, sans-serif; }
+body { width: 250px; padding: 14px; margin: 0; }
+h1 { font-size: 16px; margin: 0 0 12px; }
+form { display: grid; gap: 6px; }
+input, button { font: inherit; padding: 6px; }
+button { margin-top: 5px; }
+#status { margin: 10px 0 0; }
+#status:empty { display: none; }

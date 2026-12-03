@@ -1,5 +1,9 @@
 import SwiftUI
 
+#if !arch(arm64)
+#error("MAMP Media Setup requires a Mac with Apple silicon.")
+#endif
+
 @main
 struct MAMPMediaSetupApp: App {
     @NSApplicationDelegateAdaptor(AppTerminationDelegate.self) private var termination

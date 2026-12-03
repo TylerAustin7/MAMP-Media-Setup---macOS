@@ -18,7 +18,7 @@ app="$root/dist/$product.app"
     -project "$root/$product.xcodeproj" \
     -scheme "$product" \
     -configuration Debug \
-    -destination "platform=macOS,arch=$(/usr/bin/uname -m)" \
+    -destination "platform=macOS,arch=arm64" \
     -derivedDataPath "$derived_data" \
     build
 

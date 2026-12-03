@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11 · 2026-12-03
+
+- Require a Mac with Apple silicon for the app and its Safari extension.
+- Mark the Sparkle update as Apple silicon-only so earlier versions on Intel Macs skip it.
+- Show the Apple silicon requirement in Help and simplify the Homebrew updater for supported Macs.
+
 ## 1.10 · 2026-12-03
 
 - Signed MAMP Media Setup and its Safari extension with Developer ID for distribution outside the Mac App Store.

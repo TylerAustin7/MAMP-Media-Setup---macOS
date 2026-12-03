@@ -6,7 +6,7 @@ A macOS utility for preparing MAMP and MAMP PRO PHP installations and working wi
 
 ## Requirements
 
-- macOS 26 or later.
+- A Mac with Apple silicon and macOS 26 or later.
 - MAMP or MAMP PRO 7.0 or later. The app supports the standard installation paths.
 - MySQL must be running to browse, restore, sync, or revert databases.
 - Homebrew is required for PHP and media setup. Apple’s command-line developer tools are needed if GMP must be built.
@@ -69,15 +69,13 @@ The **MAMP Local HTTPS** extension opens a local development URL, remembers your
 
 ## Homebrew
 
-Open **Homebrew → Check for Homebrew Updates** to compare the installed version with the latest official Homebrew GitHub release. On Apple silicon, the app downloads the official `Homebrew.pkg`, checks its SHA-256 digest, Developer ID Installer signature, and Apple notarization, then offers **Open Installer**. Complete the installation in the macOS Installer and select **Check Again** to refresh the installed version.
-
-On Intel, the menu still checks versions. Use the [official Homebrew installation guide](https://docs.brew.sh/Installation) for setup on that architecture.
+Open **Homebrew → Check for Homebrew Updates** to compare the installed version with the latest official Homebrew GitHub release. The app downloads the official `Homebrew.pkg`, checks its SHA-256 digest, Developer ID Installer signature, and Apple notarization, then offers **Open Installer**. Complete the installation in the macOS Installer and select **Check Again** to refresh the installed version.
 
 ## App updates
 
 Use **MAMP Media Setup → Check for Updates**. The app uses [Sparkle](https://sparkle-project.org/) for release notes, download progress, archive verification, extraction, and install-and-relaunch. Automatic checks and installations are off by default and can be enabled using Sparkle’s update controls.
 
-The app expects the signed `appcast.xml` asset on the repository’s latest public GitHub release. Updates must have the same app identity and a higher build number. The app verifies the signed feed and update archive before extraction.
+The app expects the signed `appcast.xml` asset on the repository’s latest public GitHub release. Updates must have the same app identity and a higher build number. The app verifies the signed feed and update archive before extraction. Version 1.11 and later require Apple silicon. Sparkle checks the architecture requirement before offering the update.
 
 ### Preparing a release
 

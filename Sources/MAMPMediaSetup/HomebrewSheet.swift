@@ -25,10 +25,6 @@ struct HomebrewSheet: View {
             .padding(12)
             .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 9))
             progress
-            if !HomebrewModel.supportsPackage {
-                Text("The official Homebrew .pkg requires Apple silicon. Use the Homebrew installation guide on Intel Macs.")
-                    .foregroundStyle(.secondary)
-            }
             HStack(spacing: 9) {
                 Link("Homebrew Installation Guide", destination: HomebrewModel.installationGuide)
                 Spacer()

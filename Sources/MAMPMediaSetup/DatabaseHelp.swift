@@ -128,7 +128,7 @@ struct DatabaseHelpSheet: View {
 
     private var requirements: some View {
         Group {
-            section("macOS", "macOS \(SetupBundleMetadata.minimumMacOSVersion) or later.")
+            section("Mac", "A Mac with Apple silicon and macOS \(SetupBundleMetadata.minimumMacOSVersion) or later.")
             section("MAMP installation", "MAMP or MAMP PRO \(SetupBundleMetadata.minimumMAMPVersion) or later. Releases in the 7.x and 8.x series and newer releases qualify.")
             section("Homebrew", "Homebrew is required for PHP and media setup. Open Homebrew › Check for Homebrew Updates to check the latest release or download the official Apple silicon installer.")
             VStack(alignment: .leading, spacing: 6) {

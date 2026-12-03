@@ -16,6 +16,13 @@ account=dev.tyleraustin.mamp-media-setup
 repository=https://github.com/TylerAustin7/MAMP-Media-Setup---macOS
 
 /usr/bin/codesign --verify --deep --strict "$app"
+for bundle in "$app" "$app/Contents/PlugIns/MAMP Local HTTPS.appex"; do
+    executable="$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")"
+    if [[ "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/$executable")" != arm64 ]]; then
+        printf '%s\n' "The release requires an Apple silicon-only executable in $bundle." >&2
+        exit 1
+    fi
+done
 version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$info")"
 identifier="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$info")"
 expected_key="$(/usr/bin/plutil -extract SUPublicEDKey raw "$info")"
@@ -37,4 +44,11 @@ base="MAMP-Media-Setup-$version"
     --download-url-prefix "$repository/releases/download/v$version/" \
     --link "$repository/releases" --embed-release-notes "$output"
 /usr/bin/xmllint --noout "$output/appcast.xml"
+hardware="$(/usr/bin/xmllint --xpath \
+    'string(/rss/channel/item/*[local-name()="hardwareRequirements" and namespace-uri()="http://www.andymatuschak.org/xml-namespaces/sparkle"])' \
+    "$output/appcast.xml")"
+if [[ "$hardware" != arm64 ]]; then
+    printf '%s\n' 'The Sparkle appcast must require Apple silicon.' >&2
+    exit 1
+fi
 printf '%s\n' "$output/$base.zip" "$output/appcast.xml"

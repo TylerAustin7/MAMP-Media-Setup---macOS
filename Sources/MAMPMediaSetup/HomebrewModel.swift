@@ -1,6 +1,5 @@
 import AppKit
 import CryptoKit
-import Darwin
 import Foundation
 import Observation
 
@@ -70,23 +69,15 @@ final class HomebrewModel {
 
     var latestVersion: String? { release?.version }
     var installerBytes: Int64? { release?.installer?.size }
-    var canDownload: Bool { Self.supportsPackage && release?.installer != nil && !phase.working }
+    var canDownload: Bool { release?.installer != nil && !phase.working }
     var updateAvailable: Bool {
         guard let installedVersion, let latestVersion else { return false }
         return installedVersion.compare(latestVersion, options: .numeric) == .orderedAscending
     }
 
-    nonisolated static var supportsPackage: Bool {
-        var supported: Int32 = 0
-        var size = MemoryLayout<Int32>.size
-        return sysctlbyname("hw.optional.arm64", &supported, &size, nil, 0) == 0 && supported == 1
-    }
-
     func detectInstallation() async {
         installedVersion = await Task.detached(priority: .utility) {
-            let paths = Self.supportsPackage
-                ? ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
-                : ["/usr/local/bin/brew"]
+            let paths = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
             for path in paths where FileManager.default.isExecutableFile(atPath: path) {
                 guard let result = try? Self.command(path, arguments: ["--version"]),
                       let line = result.split(whereSeparator: \.isNewline).first,
@@ -118,7 +109,7 @@ final class HomebrewModel {
                 throw HomebrewError.release
             }
             release = latest
-            if Self.supportsPackage && latest.installer == nil {
+            if latest.installer == nil {
                 phase = .failed("GitHub hasn’t published a verifiable Homebrew installer for this release.")
             } else {
                 phase = .idle

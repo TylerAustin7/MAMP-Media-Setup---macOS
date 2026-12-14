@@ -2,8 +2,14 @@ use strict;
 use warnings;
 
 my ($hint, $destination, $path)=@ARGV;
-open my $input, '<:raw', $path or die "Cannot open the dump: $!\n";
-binmode STDOUT, ':raw';
+my $input;
+if ($path eq '-') {
+    $input = \*STDIN;
+    binmode $input, ':raw' or die "Cannot read the dump stream: $!\n";
+} else {
+    open $input, '<:raw', $path or die "Cannot open the dump: $!\n";
+}
+binmode STDOUT, ':raw' or die "Cannot write the dump stream: $!\n";
 my $identifier=qr/\x60(?:\x60\x60|[^\x60])+\x60|[A-Za-z0-9_\$]+/;
 my $account=qr/\x60(?:\x60\x60|[^\x60])*\x60|'(?:''|[^'])*'|[A-Za-z0-9_\$.%:\-]+/;
 my ($source, $state, $line_number)=('', '', 0);
@@ -19,11 +25,17 @@ sub unquote_name {
     return $name;
 }
 
-while (defined(my $line=<$input>)) {
+while (1) {
+    $! = 0;
+    my $line = <$input>;
+    unless (defined $line) {
+        die "Could not read the SQL dump: $!\n" if $!;
+        last;
+    }
     ++$line_number;
     $line =~ s/^\xEF\xBB\xBF// if $line_number == 1;
     if ($state eq '') {
-        if ($line =~ /^\s*(?:(?:CREATE|DROP)\s+(?:DATABASE|SCHEMA)\s+(?:\/\*!\d+\s+IF\s+(?:NOT\s+)?EXISTS\s*\*\/\s+|IF\s+(?:NOT\s+)?EXISTS\s+)?($identifier)(?:\s+(?:\/\*![^\n]*?\*\/|[^;]+))*|USE\s+($identifier)\s*)\s*;\s*$/i) {
+        if ($line =~ /^\s*(?:(?:CREATE|DROP)\s+(?:DATABASE|SCHEMA)\s+(?:\/\*!\d+\s+IF\s+(?:NOT\s+)?EXISTS\s*\*\/\s+|IF\s+(?:NOT\s+)?EXISTS\s+)?($identifier)(?:\s+(?:\/\*![^\n]*?\*\/|[^;]+))*|USE\s+($identifier)\s*)\s*;[ \t]*(?:(?:--(?=\s)|\#)[^\r\n]*)?\s*$/i) {
             my $named=unquote_name(defined($1) ? $1 : $2);
             die "This file declares more than one database. Export a single database and retry.\n"
                 if length($source) && $source ne $named;
@@ -64,5 +76,6 @@ while (defined(my $line=<$input>)) {
             $output.=$1;
         } else { die "The SQL file could not be read at line $line_number.\n"; }
     }
-    print $output or die "Could not write the normalized SQL.\n";
+    print $output or die "Could not write the normalized SQL: $!\n";
 }
+close STDOUT or die "Could not finish writing the normalized SQL: $!\n";

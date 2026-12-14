@@ -21,13 +21,15 @@ struct MAMPMediaSetupApp: App {
     var body: some Scene {
         Window("MAMP Media Setup", id: "setup") {
             SetupView(model: model, homebrew: homebrew,
-                      showRequirements: { openHelp(.requirements) }, showHomebrew: openHomebrew)
+                      showRequirements: { openHelp(.requirements) }, showHomebrew: openHomebrew,
+                      startUpdater: updater.start)
                 .task { await homebrew.detectInstallation() }
                 .task {
-                    termination.operationInProgress = { model.isBusy || database.busy || sslManager.working || backup.busy || friendlyURLs.working }
+                    termination.operationInProgress = { operationInProgress }
                     await model.discoverIfNeeded()
                 }
                 .frame(minWidth: 720, minHeight: 600)
+                .focusedSceneValue(\.setupWindowFocused, true)
                 .toolbar {
                     ToolbarItem {
                         Button(action: openBackup) { Label("Backup & Restore", systemImage: "externaldrive.badge.timemachine") }
@@ -69,7 +71,7 @@ struct MAMPMediaSetupApp: App {
         .commands {
             SetupMenuCommands(
                 canOpenDatabase: canOpenDatabase,
-                canCheckForUpdates: updater.canCheck && !model.isBusy && !database.busy && !sslManager.working && !backup.busy && !friendlyURLs.working,
+                canCheckForUpdates: updater.canCheck && !operationInProgress,
                 checkForUpdates: updater.checkForUpdates,
                 openDatabase: openDatabase,
                 canOpenHomebrew: sheet == nil && !model.isBusy,
@@ -83,6 +85,11 @@ struct MAMPMediaSetupApp: App {
                 openHelp: openHelp
             )
         }
+    }
+
+    private var operationInProgress: Bool {
+        model.isBusy || database.busy || backup.busy || sslManager.working
+            || friendlyURLs.working || homebrew.phase.working
     }
 
     private var canOpenFriendlyURLs: Bool { sheet == nil && !model.isBusy && !model.installedEditions.isEmpty }
@@ -169,8 +176,13 @@ private struct DatabaseMenuActions: View {
     }
 }
 
+private extension FocusedValues {
+    @Entry var setupWindowFocused: Bool?
+}
+
 private struct SetupMenuCommands: Commands {
     @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.setupWindowFocused) private var setupWindowFocused
     @Environment(\.openURL) private var openURL
     let canOpenDatabase: Bool
     let canCheckForUpdates: Bool
@@ -193,35 +205,35 @@ private struct SetupMenuCommands: Commands {
         }
         CommandMenu("Homebrew") {
             Button("Check for Homebrew Updates…") {
-                openWindow(id: "setup")
+                showSetupWindowIfNeeded()
                 openHomebrew()
             }
             .disabled(!canOpenHomebrew)
         }
         CommandMenu("Backup") {
             Button("Backup & Restore…") {
-                openWindow(id: "setup")
+                showSetupWindowIfNeeded()
                 openBackup()
             }
             .disabled(!canOpenBackup)
         }
         CommandMenu("Web Server") {
             Button("XenForo Friendly URLs…") {
-                openWindow(id: "setup")
+                showSetupWindowIfNeeded()
                 openFriendlyURLs()
             }
             .disabled(!canOpenFriendlyURLs)
         }
         CommandMenu("SSL") {
             Button("SSL Manager…") {
-                openWindow(id: "setup")
+                showSetupWindowIfNeeded()
                 openSSLManager()
             }
             .disabled(!canOpenSSLManager)
         }
         CommandMenu("Database") {
             DatabaseMenuActions { mode in
-                openWindow(id: "setup")
+                showSetupWindowIfNeeded()
                 openDatabase(mode)
             }
             .disabled(!canOpenDatabase)
@@ -241,17 +253,23 @@ private struct SetupMenuCommands: Commands {
         }
     }
 
+    private func showSetupWindowIfNeeded() {
+        if setupWindowFocused != true { openWindow(id: "setup") }
+    }
+
     private func presentHelp(_ topic: HelpTopic) {
-        openWindow(id: "setup")
+        showSetupWindowIfNeeded()
         openHelp(topic)
     }
 }
 
 struct SetupView: View {
+    @Environment(\.appearsActive) private var appearsActive
     @Bindable var model: SetupModel
     let homebrew: HomebrewModel
     let showRequirements: () -> Void
     let showHomebrew: () -> Void
+    let startUpdater: () -> Void
     private let accent = Color(red: 0.13, green: 0.61, blue: 0.58)
 
     var body: some View {
@@ -260,9 +278,10 @@ struct SetupView: View {
                 header
                 if model.didScanInstallations && model.installedEditions.isEmpty {
                     compatibilityPanel
-                } else if homebrew.didScan && homebrew.installedVersion == nil {
-                    homebrewPanel
                 } else {
+                    if homebrew.didScan && homebrew.installedVersion == nil {
+                        homebrewPanel
+                    }
                     HStack(alignment: .top, spacing: 18) {
                         targetPanel.frame(maxWidth: .infinity, alignment: .leading)
                         changesPanel.frame(maxWidth: .infinity, alignment: .leading)
@@ -277,6 +296,9 @@ struct SetupView: View {
         }
         .background(.background)
         .tint(accent)
+        .onChange(of: appearsActive, initial: true) { _, active in
+            if active { startUpdater() }
+        }
     }
 
     private var header: some View {
@@ -315,9 +337,9 @@ struct SetupView: View {
 
     private var homebrewPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Homebrew required", systemImage: "shippingbox")
+            Label("Homebrew not detected", systemImage: "shippingbox")
                 .font(.headline)
-            Text("Install Homebrew to apply PHP and media setup changes.")
+            Text("Homebrew can install missing FFmpeg tools and Autoconf for GMP builds.")
                 .foregroundStyle(.secondary)
             HStack {
                 Button("Install Homebrew…", action: showHomebrew)
@@ -421,7 +443,7 @@ struct SetupView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(model.isBusy || model.version.isEmpty || model.selected.isEmpty || homebrew.installedVersion == nil)
+            .disabled(model.isBusy || model.version.isEmpty || model.selected.isEmpty)
         }
     }
 

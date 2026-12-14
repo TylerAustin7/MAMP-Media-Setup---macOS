@@ -71,7 +71,6 @@ final class SetupModel {
     private(set) var status = "Finding installed PHP versions…"
     private(set) var outcome: Outcome = .neutral
     private(set) var isBusy = false
-    private var didDiscover = false
 
     enum Outcome { case neutral, success, failure }
 
@@ -81,8 +80,7 @@ final class SetupModel {
     }
 
     func discoverIfNeeded() async {
-        guard !didDiscover else { return }
-        didDiscover = true
+        guard !didScanInstallations else { return }
         await discover()
     }
 
@@ -141,6 +139,7 @@ final class SetupModel {
     }
 
     func apply() async {
+        guard !selected.isEmpty else { return }
         let flags = Capability.allCases.filter(selected.contains).map(\.rawValue).joined(separator: ",")
         await perform(["apply", edition.rawValue, version, flags], applying: true)
     }
@@ -155,7 +154,7 @@ final class SetupModel {
     }
 
     private func perform(_ arguments: [String], applying: Bool) async {
-        guard !isBusy, !version.isEmpty else { return }
+        guard !isBusy, editionChoices.contains(edition), versions.contains(version) else { return }
         isBusy = true
         outcome = .neutral
         output = ""
@@ -192,6 +191,13 @@ final class SetupModel {
 }
 
 enum SetupProcess {
+    nonisolated static var childEnvironment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        // Xcode can inject its preview dylib into the app. External tools cannot load that dylib.
+        environment.removeValue(forKey: "DYLD_INSERT_LIBRARIES")
+        return environment
+    }
+
     enum Failure: LocalizedError {
         case missingResources
         case command(String)
@@ -234,6 +240,7 @@ enum SetupProcess {
             let pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
             process.arguments = [script.path] + arguments
+            process.environment = childEnvironment
             process.standardOutput = pipe
             process.standardError = pipe
             let inputPipe = input == nil ? nil : Pipe()

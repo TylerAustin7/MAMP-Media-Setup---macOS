@@ -173,6 +173,7 @@ enum TLSProcess {
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: command)
         process.arguments = arguments
+        process.environment = SetupProcess.childEnvironment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = pipe

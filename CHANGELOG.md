@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12 · 2026-12-14
+
+- Split large portable backup indexes into smaller files so multiple sites can share one backup. Restores still open earlier backup formats.
+- Preserve file and directory permissions in new backups. Verify file sizes and checksums before publishing a restore, and preserve the original folder during replacement.
+- Reset the restore destination and replacement choice when opening another backup. Keep the last valid backup available if validation fails.
+- Improve large MySQL transfers with streamed exports and compressed imports, background SQL file copying, and fewer temporary copies. Discard failed exports and reject damaged imports during staging.
+- Recheck the MySQL server and destination before replacing data, follow the server’s database-name case rules, verify recovery dumps, and make scheduled sync cancellation reliable.
+- Let PHP inspection and upload setup run without Homebrew. Preserve site-specific PHP limits and concurrent configuration edits, and bound Nginx validation time.
+- Confirm the managed HTTPS listener has stopped before removing its trust entry. Keep the browser extension usable when access to the active tab or saved preferences is denied.
+- Reverify the Homebrew package before opening it in macOS Installer. Defer Sparkle startup until the main window is active and avoid stripping signed embedded binaries during the copy phase.
+
 ## 1.11 · 2026-12-03
 
 - Require a Mac with Apple silicon for the app and its Safari extension.

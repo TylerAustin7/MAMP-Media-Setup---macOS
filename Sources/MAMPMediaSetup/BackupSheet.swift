@@ -105,18 +105,10 @@ struct BackupSheet: View {
             model.database.configureInstallations(editions)
             phpEdition = editions.first ?? .mamp
             phpVersion = activePHP.isEmpty ? (phpVersions.first ?? "") : activePHP
-            selectedItem = model.manifest?.items.first?.id
-            destinationName = currentItem?.name ?? ""
+            selectRestoreItem(model.manifest?.items.first?.id)
         }
         .onChange(of: page) { _, _ in resetFeedback() }
         .onChange(of: location) { _, _ in backupParent = nil; pickerError = nil }
-        .onChange(of: selectedItem) { _, _ in
-            destinationName = currentItem?.name ?? ""
-            replace = false
-            useDefaults = false
-            siteHost = ""
-            resetFeedback()
-        }
         .confirmationDialog("Restore \(currentItem?.name ?? "selected item")?",
                             isPresented: $confirmRestore, titleVisibility: .visible) {
             Button(replace ? "Restore and Replace" : "Restore", role: replace ? .destructive : nil) { startRestore() }
@@ -201,9 +193,9 @@ struct BackupSheet: View {
                         pick(at: location.start) { choices in
                             guard let folder = choices.first else { return }
                             Task {
-                                await model.open(folder)
-                                if model.manifest?.items.first?.id != selectedItem {
-                                    selectedItem = model.manifest?.items.first?.id
+                                if await model.open(folder) {
+                                    restoreParent = nil
+                                    selectRestoreItem(model.manifest?.items.first?.id)
                                 }
                             }
                         }
@@ -211,7 +203,10 @@ struct BackupSheet: View {
                     directoryLabel(model.backupDirectory)
                 }
                 if let manifest = model.manifest {
-                    Picker("Backup Item", selection: $selectedItem) {
+                    Picker("Backup Item", selection: Binding(get: { selectedItem }, set: { itemID in
+                        selectRestoreItem(itemID)
+                        resetFeedback()
+                    })) {
                         ForEach(manifest.items) { item in
                             Text("\(item.kind.rawValue) · \(item.name)").tag(Optional(item.id))
                         }
@@ -374,6 +369,14 @@ struct BackupSheet: View {
             files.append(BackupInput(kind: .php, name: "\(phpEdition.title) PHP \(phpVersion)", source: paths.source))
             pickerError = nil
         } catch { pickerError = error.localizedDescription }
+    }
+
+    private func selectRestoreItem(_ itemID: UUID?) {
+        selectedItem = itemID
+        destinationName = model.manifest?.items.first { $0.id == itemID }?.name ?? ""
+        replace = false
+        useDefaults = false
+        siteHost = ""
     }
 
     private func startBackup() {

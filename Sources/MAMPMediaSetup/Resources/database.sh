@@ -127,7 +127,7 @@ case "$edition:$datadir" in
 esac
 
 if [[ "$action" == catalog ]]; then
-    printf 'server\t%s\t%s\t%s\n' "$server_uuid" "$server_version" "$datadir"
+    printf 'server\t%s\t%s\t%s\t%s\n' "$server_uuid" "$server_version" "$datadir" "$lower_case_names"
     query "SELECT CONCAT_WS(CHAR(9), 'schema', SCHEMA_NAME, DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME) FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME"
     query "SELECT CONCAT_WS(CHAR(9), 'collation', CHARACTER_SET_NAME, COLLATION_NAME) FROM information_schema.COLLATIONS ORDER BY CHARACTER_SET_NAME, COLLATION_NAME"
     exit 0
@@ -181,11 +181,11 @@ create_database() {
 
 dump_database() {
     local schema="$1" file="$2"
-    local arguments=(--no-tablespaces --set-gtid-purged=OFF --hex-blob --routines --events --triggers --lock-tables)
+    local arguments=(--quick --no-tablespaces --set-gtid-purged=OFF --hex-blob --routines --events --triggers --lock-tables)
     if [[ "$client_dir" == */mysql80/bin ]]; then arguments+=(--column-statistics=0); fi
     if [[ "${3:-}" == with-database ]]; then arguments+=(--databases); fi
     "$client_dir/mysqldump" "--defaults-file=$work/admin.cnf" "${connection[@]}" "--user=$username" \
-        --default-character-set=utf8mb4 "${arguments[@]}" -- "$schema" > "$file"
+        --default-character-set=utf8mb4 "${arguments[@]}" -- "$schema" > "$file" || return
     [[ -s "$file" ]]
 }
 
@@ -202,7 +202,7 @@ fi
 
 checksum() {
     local sum
-    sum="$(/usr/bin/shasum -a 256 "$1")"
+    sum="$(/usr/bin/shasum -a 256 "$1")" || return
     printf '%s\n' "${sum%% *}"
 }
 
@@ -255,22 +255,63 @@ import_scoped() {
     local import_flags=("--database=$schema" "--default-character-set=$input_encoding")
     if [[ "$input_packet" != default ]]; then import_flags+=("--max-allowed-packet=${input_packet}M"); fi
     if [[ "$input_fk" == skip ]]; then import_flags+=("--init-command=SET SESSION FOREIGN_KEY_CHECKS=0"); fi
-    /usr/bin/perl "$resources/normalize-dump.pl" "$hint" "$schema" "$file" |
-        mysql_command "$credentials" "$user" "${import_flags[@]}" >/dev/null
+    if [[ "$file" == *.sql.gz ]]; then
+        /usr/bin/gzip -dc -- "$file" |
+            /usr/bin/perl "$resources/normalize-dump.pl" "$hint" "$schema" - |
+            mysql_command "$credentials" "$user" "${import_flags[@]}" >/dev/null
+    else
+        /usr/bin/perl "$resources/normalize-dump.pl" "$hint" "$schema" "$file" |
+            mysql_command "$credentials" "$user" "${import_flags[@]}" >/dev/null
+    fi
 }
 
 import_snapshot() {
     local schema="$1" state="$2" cs="$3" co="$4" folder="$5"
-    query "DROP DATABASE IF EXISTS $(identifier "$schema")" || return
     if [[ "$state" == present ]]; then
-        create_database "$schema" "$cs" "$co" || return
-        mysql_command "$work/admin.cnf" "$username" "--database=$schema" < "$folder/database.sql" >/dev/null || return
+        # Open the saved dump before altering the destination.
+        {
+            query "DROP DATABASE IF EXISTS $(identifier "$schema")" || return
+            create_database "$schema" "$cs" "$co" || return
+            mysql_command "$work/admin.cnf" "$username" "--database=$schema" >/dev/null || return
+        } < "$folder/database.sql"
+    else
+        query "DROP DATABASE IF EXISTS $(identifier "$schema")"
     fi
 }
 
+confirm_destination() {
+    local schema="$1" expected="$2" identity actual
+    identity="$(query 'SELECT @@server_uuid')" || fail "Could not recheck the MySQL server. No destination change was made."
+    [[ "$identity" == "$server_uuid" ]] || fail "The MySQL server changed. Reconnect before retrying."
+    actual="$(schema_info "$schema")" || fail "Could not recheck the destination database. No destination change was made."
+    [[ "$actual" == "$expected" ]] || fail "The destination changed while the operation was being prepared."
+}
+
+verify_snapshot_payload() {
+    local folder="$1" state="$2" digest="$3"
+    case "$state" in
+        present)
+            [[ -f "$folder/database.sql" && ! -L "$folder/database.sql" && "$digest" =~ ^[a-f0-9]{64}$ ]] || fail "The saved SQL backup is missing."
+            [[ "$(checksum "$folder/database.sql")" == "$digest" ]] || fail "The saved SQL backup failed its integrity check."
+            ;;
+        absent) ;;
+        *) fail "The saved restore point is invalid." ;;
+    esac
+}
+
 recover_operation() {
-    local schema="$1" folder="$2" id saved_server saved_schema state cs co rest
-    IFS=$'\t' read -r id saved_server saved_schema state cs co rest < "$folder/snapshot.tsv"
+    local schema="$1" folder="$2" id saved_server saved_schema state cs co created kind digest extra
+    [[ -f "$folder/snapshot.tsv" && ! -L "$folder/snapshot.tsv" ]] ||
+        fail "The restore point is missing. Review the destination before retrying."
+    IFS=$'\t' read -r id saved_server saved_schema state cs co created kind digest extra < "$folder/snapshot.tsv" ||
+        fail "The restore point could not be read."
+    [[ "$id" == "${folder##*/}" && "$saved_server" == "$server_uuid" && "$saved_schema" == "$schema" && -z "$extra" ]] ||
+        fail "The restore point does not match this destination."
+    validate_defaults "$cs" "$co"
+    verify_snapshot_payload "$folder" "$state" "$digest"
+    local identity
+    identity="$(query 'SELECT @@server_uuid')" || fail "MySQL is unavailable. Your saved restore point is available."
+    [[ "$identity" == "$server_uuid" ]] || fail "The MySQL server changed. Your saved restore point is available."
     say "The operation failed. Attempting to restore the saved destination."
     if import_snapshot "$schema" "$state" "$cs" "$co" "$folder"; then
         fail "The operation stopped and the previous destination was restored."
@@ -286,20 +327,14 @@ if [[ "$action" == revert ]]; then
     [[ "$id" == "$1" && "$saved_server" == "$server_uuid" && -z "$extra" ]] || fail "This restore point belongs to a different MySQL instance."
     validate_name "$target"
     validate_defaults "$cs" "$co"
-    case "$state" in
-        present)
-            [[ -f "$folder/database.sql" && ! -L "$folder/database.sql" && "$digest" =~ ^[a-f0-9]{64}$ ]] || fail "The saved SQL backup is missing."
-            [[ "$(checksum "$folder/database.sql")" == "$digest" ]] || fail "The saved SQL backup failed its integrity check."
-            ;;
-        absent) ;;
-        *) fail "The saved restore point is invalid." ;;
-    esac
+    verify_snapshot_payload "$folder" "$state" "$digest"
     current="$(schema_info "$target")"
     if [[ "$state" == absent && -z "$current" ]]; then
         say "The destination is already absent."
         exit 0
     fi
     snapshot "$target" revert "$current"
+    confirm_destination "$target" "$current"
     say "Reverting $target."
     if ! import_snapshot "$target" "$state" "$cs" "$co" "$folder"; then
         recover_operation "$target" "$snapshot_folder"
@@ -333,10 +368,23 @@ case "$source_kind" in
     file)
         [[ -f "$source" && -r "$source" && -s "$source" ]] || fail "Choose a readable, nonempty SQL dump."
         case "$source" in
-            *.[sS][qQ][lL].[gG][zZ]) /usr/bin/gzip -dc -- "$source" > "$dump" ;;
-            *.[sS][qQ][lL]) /bin/cp "$source" "$dump" ;;
+            *.[sS][qQ][lL].[gG][zZ])
+                # Keep a stable compressed copy and inflate it only as MySQL consumes it.
+                dump="$work/input.sql.gz"
+                /bin/cp -c "$source" "$dump" || fail "Could not copy the compressed SQL dump into temporary storage."
+                ;;
+            *.[sS][qQ][lL])
+                # Keep the staging and final imports on the same input, cloning on APFS when possible.
+                /bin/cp -c "$source" "$dump" || fail "Could not copy the SQL dump into temporary storage."
+                ;;
             *) fail "Choose a .sql or .sql.gz dump." ;;
         esac
+        ;;
+    staged-sql)
+        # The app owns this private, uncompressed dump until both import passes finish.
+        [[ "$source" == /*.sql && -f "$source" && ! -L "$source" && -r "$source" ]] ||
+            fail "The staged SQL dump is unavailable."
+        dump="$source"
         ;;
     schema)
         validate_name "$source"
@@ -364,23 +412,26 @@ scratch=""
 query "DROP USER '$scratch_user'@'$account_host'"
 scratch_user=""
 
-[[ "$(schema_info "$target")" == "$current" ]] || fail "The destination changed while the import was being checked."
+confirm_destination "$target" "$current"
 snapshot "$target" "$operation" "$current"
 use_scoped_account "$target" "mms_load_$nonce" "$work/load.cnf"
+confirm_destination "$target" "$current"
 say "Writing $target."
 if [[ -n "$current" ]] && ! query "DROP DATABASE $(identifier "$target")"; then
     fail "The destination could not be removed. Its backup is available in Revert Restore."
 fi
 if ! create_database "$target" "$cs" "$co"; then
-    if [[ -n "$current" && -z "$(schema_info "$target")" ]]; then
+    if [[ -n "$current" ]] && after_failure="$(schema_info "$target")" && [[ -z "$after_failure" ]]; then
         recover_operation "$target" "$snapshot_folder"
     fi
     fail "MySQL could not create the destination. Your saved restore point is available."
 fi
-if ! import_scoped "$target" "$hint" "$dump" "$active_user" "$work/load.cnf" ||
-   [[ -z "$(schema_info "$target")" ]]; then
+if ! import_scoped "$target" "$hint" "$dump" "$active_user" "$work/load.cnf"; then
     recover_operation "$target" "$snapshot_folder"
 fi
+confirmed="$(schema_info "$target")" ||
+    fail "The SQL import completed, but MySQL could not confirm the destination. Reconnect to check it. Your saved restore point is available."
+[[ -n "$confirmed" ]] || recover_operation "$target" "$snapshot_folder"
 
 definer="'$active_user@$account_host'"
 objects="$(query "SELECT (SELECT COUNT(*) FROM information_schema.VIEWS WHERE DEFINER=$definer)

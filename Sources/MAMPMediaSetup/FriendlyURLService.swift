@@ -253,15 +253,22 @@ struct FriendlyURLService: Sendable {
                 installed.append(edit)
             }
         } catch {
-            do {
-                for edit in installed.reversed() {
-                    guard try read(edit.url) == edit.contents else { continue }
+            var unresolved: [String] = []
+            for edit in installed.reversed() {
+                do {
+                    guard try read(edit.url) == edit.contents else {
+                        unresolved.append(edit.url.path)
+                        continue
+                    }
                     if let old = edit.previous { try publish(old, at: edit.url, replacing: true) }
                     else { try files.removeItem(at: edit.url) }
+                } catch {
+                    unresolved.append(edit.url.path)
                 }
-            } catch {
+            }
+            if !unresolved.isEmpty {
                 let location = replaced.isEmpty ? "" : " The previous files are available at \(backup.path)."
-                throw failure("Could not undo all configuration changes.\(location) Review the web server configuration.")
+                throw failure("Could not undo changes to \(unresolved.joined(separator: ", ")).\(location)")
             }
             throw error
         }

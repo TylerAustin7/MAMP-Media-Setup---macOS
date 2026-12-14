@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 enum BackupKind: String, Codable, Sendable {
@@ -21,6 +22,14 @@ struct BackupEntry: Codable, Hashable, Sendable {
     let path: [String]
     let size: Int64
     let sha256: String?
+    let permissions: Int?
+
+    init(path: [String], size: Int64, sha256: String?, permissions: Int? = nil) {
+        self.path = path
+        self.size = size
+        self.sha256 = sha256
+        self.permissions = permissions
+    }
 }
 
 struct BackupItem: Codable, Identifiable, Hashable, Sendable {
@@ -30,6 +39,18 @@ struct BackupItem: Codable, Identifiable, Hashable, Sendable {
     let encoding: String?
     let collation: String?
     let entries: [BackupEntry]
+    let rootPermissions: Int?
+
+    init(id: UUID, kind: BackupKind, name: String, encoding: String?, collation: String?,
+         entries: [BackupEntry], rootPermissions: Int? = nil) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.encoding = encoding
+        self.collation = collation
+        self.entries = entries
+        self.rootPermissions = rootPermissions
+    }
 
     var folderName: String {
         let slug = String(name.prefix(72).map {
@@ -86,6 +107,7 @@ enum PortableBackup {
     }
 
     static func copy(_ source: URL, kind: BackupKind, name: String, into folder: URL) throws -> BackupItem {
+        try validateItemName(name)
         let item = BackupItem(id: UUID(), kind: kind, name: name, encoding: nil, collation: nil, entries: [])
         let target = try prepareItem(in: folder, item: item)
         let values = try metadata(source)
@@ -99,18 +121,68 @@ enum PortableBackup {
         } else {
             throw BackupError("Choose a regular file or folder.")
         }
-        return BackupItem(id: item.id, kind: item.kind, name: item.name, encoding: nil, collation: nil, entries: entries)
+        let rootPermissions = values.isDirectory == true ? try permissions(at: source) : nil
+        return BackupItem(id: item.id, kind: item.kind, name: item.name, encoding: nil, collation: nil,
+                          entries: entries, rootPermissions: rootPermissions)
     }
+
+    private struct Index: Codable {
+        struct Item: Codable {
+            let id: UUID
+            let kind: BackupKind
+            let name: String
+            let encoding: String?
+            let collation: String?
+            let entryCount: Int
+            let rootPermissions: Int?
+
+            init(_ item: BackupItem) {
+                id = item.id
+                kind = item.kind
+                name = item.name
+                encoding = item.encoding
+                collation = item.collation
+                entryCount = item.entries.count
+                rootPermissions = item.rootPermissions
+            }
+        }
+
+        let format: Int
+        let created: Date
+        let items: [Item]
+    }
+
+    private struct Format: Decodable {
+        let format: Int
+    }
+
+    private static let indexDirectory = "File Index"
+    // Bound each JSON decode even when one site contains millions of entries.
+    private static let entriesPerChunk = 512
+    private static let maximumIndexFileSize = 64 * 1024 * 1024
 
     static func finish(_ backup: BackupFolder, items: [BackupItem], instructions: String) throws -> URL {
         guard !items.isEmpty else { throw BackupError("Select at least one backup item.") }
-        let manifest = BackupManifest(format: 1, created: .now, items: items)
+        guard Set(items.map(\.id)).count == items.count else {
+            throw BackupError("The backup contains duplicate item identifiers.")
+        }
+        for item in items { try validateItemName(item.name) }
+        let index = Index(format: 2, created: .now, items: items.map(Index.Item.init))
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(manifest)
-        guard data.count <= 64 * 1024 * 1024 else {
-            throw BackupError("The file index is too large for a single backup. Create separate backups for these sites.")
+        let directory = backup.staging.appendingPathComponent(indexDirectory, isDirectory: true)
+        try makeDirectory(directory)
+        for item in items {
+            for offset in stride(from: 0, to: item.entries.count, by: entriesPerChunk) {
+                let count = min(entriesPerChunk, item.entries.count - offset)
+                let chunk = Array(item.entries[offset..<(offset + count)])
+                let data = try encoder.encode(chunk)
+                try data.write(to: chunkURL(in: directory, id: item.id, offset: offset), options: .atomic)
+            }
+        }
+        let data = try encoder.encode(index)
+        guard data.count <= maximumIndexFileSize else {
+            throw BackupError("The backup contains too much item metadata.")
         }
         try data.write(to: backup.staging.appendingPathComponent(BackupManifest.filename), options: .atomic)
         try instructions.write(to: backup.staging.appendingPathComponent("RESTORE.md"), atomically: true, encoding: .utf8)
@@ -120,55 +192,161 @@ enum PortableBackup {
 
     static func read(at folder: URL) throws -> BackupManifest {
         try validateDirectory(folder)
-        let url = folder.appendingPathComponent(BackupManifest.filename)
-        let values = try metadata(url)
-        guard values.isRegularFile == true, let size = values.fileSize, size <= 64 * 1024 * 1024 else {
-            throw BackupError("Choose a complete MAMP backup folder with a valid manifest.")
-        }
+        let data = try readIndexFile(folder.appendingPathComponent(BackupManifest.filename))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        let manifest = try decoder.decode(BackupManifest.self, from: Data(contentsOf: url))
-        guard manifest.format == 1, !manifest.items.isEmpty,
-              Set(manifest.items.map(\.id)).count == manifest.items.count else {
+        let manifest: BackupManifest
+        switch try decoder.decode(Format.self, from: data).format {
+        case 1:
+            manifest = try decoder.decode(BackupManifest.self, from: data)
+        case 2:
+            let index = try decoder.decode(Index.self, from: data)
+            guard !index.items.isEmpty, Set(index.items.map(\.id)).count == index.items.count else {
+                throw BackupError("This backup format is unsupported or its index is invalid.")
+            }
+            let directory = folder.appendingPathComponent(indexDirectory, isDirectory: true)
+            try validateDirectory(directory)
+            let items = try index.items.map { item in
+                guard item.entryCount >= 0 else { throw BackupError("A backup item has an invalid file count.") }
+                var entries: [BackupEntry] = []
+                while entries.count < item.entryCount {
+                    let url = chunkURL(in: directory, id: item.id, offset: entries.count)
+                    let chunk = try decoder.decode([BackupEntry].self, from: readIndexFile(url))
+                    guard chunk.count == min(entriesPerChunk, item.entryCount - entries.count) else {
+                        throw BackupError("A backup file index has an invalid number of entries.")
+                    }
+                    entries.append(contentsOf: chunk)
+                }
+                return BackupItem(id: item.id, kind: item.kind, name: item.name, encoding: item.encoding,
+                                  collation: item.collation, entries: entries, rootPermissions: item.rootPermissions)
+            }
+            manifest = BackupManifest(format: index.format, created: index.created, items: items)
+        default:
+            throw BackupError("This backup format is unsupported.")
+        }
+        guard !manifest.items.isEmpty, Set(manifest.items.map(\.id)).count == manifest.items.count else {
             throw BackupError("This backup format is unsupported or its index is invalid.")
         }
         for item in manifest.items { try validate(item) }
         return manifest
     }
 
+    private static func chunkURL(in directory: URL, id: UUID, offset: Int) -> URL {
+        directory.appendingPathComponent("\(id.uuidString.lowercased())-\(offset / entriesPerChunk).json")
+    }
+
+    private static func readIndexFile(_ url: URL) throws -> Data {
+        let values = try metadata(url)
+        guard values.isRegularFile == true, let size = values.fileSize, size <= maximumIndexFileSize else {
+            throw BackupError("Choose a complete MAMP backup folder with a valid file index.")
+        }
+        return try Data(contentsOf: url)
+    }
+
     static func restore(_ item: BackupItem, from folder: URL, to destination: URL, replaceExisting: Bool) throws -> URL? {
-        try validate(item)
         let parent = destination.deletingLastPathComponent()
         try validateDirectory(parent)
-        guard !contains(destination, in: folder), !contains(folder, in: destination) else {
+        guard !contains(parent, in: folder), !contains(folder, in: destination) else {
             throw BackupError("Choose a restore destination outside the backup folder.")
         }
+        let original = try restoreDestination(at: destination)
+        guard original == nil || replaceExisting else {
+            throw BackupError("The destination folder already exists. Choose another name or confirm replacement.")
+        }
+
+        let files = FileManager.default
         let stage = parent.appendingPathComponent(".mamp-restore-\(UUID().uuidString)", isDirectory: true)
         try makeDirectory(stage)
-        defer { try? FileManager.default.removeItem(at: stage) }
-        try materialize(item, from: folder, into: stage)
-        var previous: URL?
-        if FileManager.default.fileExists(atPath: destination.path) {
-            guard replaceExisting else { throw BackupError("The destination folder already exists. Choose another name or confirm replacement.") }
-            try validateDirectory(destination)
-            let backup = parent.appendingPathComponent("\(destination.lastPathComponent)-before-restore-\(UUID().uuidString.prefix(8))")
-            try FileManager.default.moveItem(at: destination, to: backup)
-            previous = backup
-        }
-        do {
-            let mode = previous.flatMap {
-                (try? FileManager.default.attributesOfItem(atPath: $0.path)[.posixPermissions]) as? NSNumber
-            }?.intValue ?? 0o755
-            try FileManager.default.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: stage.path)
-            try FileManager.default.moveItem(at: stage, to: destination)
-            return previous
-        } catch {
-            if let previous {
-                do { try FileManager.default.moveItem(at: previous, to: destination) }
-                catch { throw BackupError("The original files are still available at \(previous.path).") }
+        var discardStage = true
+        var changedDirectories: [URL] = []
+        defer {
+            if discardStage {
+                try? setPermissions(0o700, at: stage)
+                for directory in changedDirectories.reversed() {
+                    try? setPermissions(0o700, at: directory)
+                }
+                try? files.removeItem(at: stage)
             }
+        }
+        try materialize(item, from: folder, into: stage)
+        for entry in item.entries where entry.sha256 != nil {
+            if let mode = entry.permissions { try setPermissions(mode, at: entryURL(in: stage, path: entry.path)) }
+        }
+        // Keep parent folders traversable until every child has had its permissions restored.
+        let directories = item.entries.filter { $0.sha256 == nil && $0.permissions != nil }
+            .sorted { $0.path.count > $1.path.count }
+        for entry in directories {
+            guard let mode = entry.permissions else { continue }
+            let directory = entryURL(in: stage, path: entry.path)
+            try setPermissions(mode, at: directory)
+            changedDirectories.append(directory)
+        }
+        try setPermissions(original?.permissions ?? item.rootPermissions ?? 0o755, at: stage)
+        guard try restoreDestination(at: destination) == original else {
+            throw BackupError("The restore destination changed while the backup was being checked. Select it again and retry.")
+        }
+
+        guard original != nil else {
+            try files.moveItem(at: stage, to: destination)
+            discardStage = false
+            return nil
+        }
+
+        let backup = parent.appendingPathComponent(previousFolderName(for: destination))
+        if renamex_np(stage.path, destination.path, UInt32(RENAME_SWAP)) == 0 {
+            // After the exchange, the staging path contains the user's original folder.
+            discardStage = false
+            do {
+                try files.moveItem(at: stage, to: backup)
+                return backup
+            } catch {
+                return stage
+            }
+        }
+        let swapError = errno
+        guard swapError == ENOTSUP else {
+            throw POSIXError(POSIXErrorCode(rawValue: swapError) ?? .EIO)
+        }
+
+        // Some external filesystems cannot exchange directory entries.
+        try files.moveItem(at: destination, to: backup)
+        do {
+            try files.moveItem(at: stage, to: destination)
+            discardStage = false
+            return backup
+        } catch {
+            do { try files.moveItem(at: backup, to: destination) }
+            catch { throw BackupError("The original files are still available at \(backup.path).") }
             throw error
         }
+    }
+
+    private struct RestoreDestination: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let permissions: Int
+    }
+
+    private static func restoreDestination(at url: URL) throws -> RestoreDestination? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            let error = errno
+            if error == ENOENT { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
+        }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) else {
+            throw BackupError("Choose a regular folder or a new name for the restore destination.")
+        }
+        return RestoreDestination(device: info.st_dev, inode: info.st_ino, permissions: Int(info.st_mode & 0o777))
+    }
+
+    private static func previousFolderName(for destination: URL) -> String {
+        var remainingBytes = 180
+        let prefix = destination.lastPathComponent.prefix { character in
+            remainingBytes -= String(character).utf8.count
+            return remainingBytes >= 0
+        }
+        return "\(prefix.isEmpty ? "MAMP" : String(prefix))-before-restore-\(UUID().uuidString.prefix(8))"
     }
 
     static func materialize(_ item: BackupItem, from folder: URL, into destination: URL) throws {
@@ -193,8 +371,13 @@ enum PortableBackup {
                 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
             } else {
                 try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let actual = try copyFile(input, to: output, path: entry.path)
-                guard actual == entry else {
+                let values = try metadata(input)
+                guard values.isRegularFile == true, values.fileSize.map(Int64.init) == entry.size else {
+                    throw BackupError("The file size or type differs from the backup index for \(entry.path.joined(separator: "/")).")
+                }
+                try FileManager.default.copyItem(at: input, to: output)
+                let restored = try fingerprint(output, path: entry.path)
+                guard restored.size == entry.size, restored.sha256 == entry.sha256 else {
                     throw BackupError("The checksum failed for \(entry.path.joined(separator: "/")). Download or copy the backup again.")
                 }
             }
@@ -205,13 +388,26 @@ enum PortableBackup {
         try fingerprint(url, path: path)
     }
 
+    private static func validateItemName(_ name: String) throws {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !name.contains(where: \.isNewline) else { throw BackupError("A backup item has an invalid name.") }
+    }
+
     private static func validate(_ item: BackupItem) throws {
-        guard !item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !item.name.contains(where: \.isNewline) else { throw BackupError("A backup item has an invalid name.") }
-        var seen = Set<[String]>()
+        try validateItemName(item.name)
+        if let mode = item.rootPermissions, !(0...0o777).contains(mode) {
+            throw BackupError("A backup folder has invalid permissions.")
+        }
+        var paths: [[String]: Bool] = [:]
         for entry in item.entries {
-            guard !entry.path.isEmpty, entry.path.count <= 128,
-                  seen.insert(entry.path.map(portableKey)).inserted, entry.size >= 0 else {
+            guard !entry.path.isEmpty, entry.path.count <= 128, entry.size >= 0 else {
+                throw BackupError("A backup contains an invalid or conflicting path.")
+            }
+            if let mode = entry.permissions, !(0...0o777).contains(mode) {
+                throw BackupError("A backup entry has invalid permissions.")
+            }
+            let path = entry.path.map(portableKey)
+            guard paths.updateValue(entry.sha256 != nil, forKey: path) == nil else {
                 throw BackupError("A backup contains an invalid or conflicting path.")
             }
             try entry.path.forEach(validateComponent)
@@ -221,6 +417,16 @@ enum PortableBackup {
                 }
             } else if entry.size != 0 {
                 throw BackupError("A backup directory has invalid metadata.")
+            }
+        }
+        for path in paths.keys {
+            var parent = path.dropLast()
+            while !parent.isEmpty {
+                if let isFile = paths[Array(parent)] {
+                    guard !isFile else { throw BackupError("A backup lists a file as a parent directory.") }
+                    break
+                }
+                parent = parent.dropLast()
             }
         }
         let fixedName = item.kind == .database ? "database.sql" : item.kind == .php ? "php.ini" : nil
@@ -255,7 +461,7 @@ enum PortableBackup {
             let values = try metadata(payload)
             if values.isDirectory == true {
                 try makeDirectory(dest)
-                entries.append(BackupEntry(path: childPath, size: 0, sha256: nil))
+                entries.append(BackupEntry(path: childPath, size: 0, sha256: nil, permissions: try permissions(at: payload)))
                 try copyDirectory(payload, into: dest, path: childPath, root: root, ancestors: ancestors, entries: &entries)
             } else if values.isRegularFile == true {
                 entries.append(try copyFile(payload, to: dest, path: childPath))
@@ -270,7 +476,25 @@ enum PortableBackup {
         try FileManager.default.copyItem(at: input, to: output)
         let actual = try fingerprint(output, path: path)
         guard actual == entry else { throw BackupError("A file changed while being copied: \(input.lastPathComponent).") }
-        return actual
+        return BackupEntry(path: actual.path, size: actual.size, sha256: actual.sha256,
+                           permissions: try permissions(at: input))
+    }
+
+    private static func entryURL(in folder: URL, path: [String]) -> URL {
+        path.reduce(folder) { $0.appendingPathComponent($1) }
+    }
+
+    private static func permissions(at url: URL) throws -> Int? {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes[.posixPermissions] as? NSNumber).map { $0.intValue & 0o777 }
+    }
+
+    private static func setPermissions(_ mode: Int, at url: URL) throws {
+        guard chmod(url.path, mode_t(mode)) == 0 else {
+            let error = errno
+            if error == ENOTSUP { return }
+            throw POSIXError(POSIXErrorCode(rawValue: error) ?? .EIO)
+        }
     }
 
     private static func fingerprint(_ url: URL, path: [String]) throws -> BackupEntry {

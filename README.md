@@ -9,7 +9,7 @@ A macOS utility for preparing MAMP and MAMP PRO PHP installations and working wi
 - A Mac with Apple silicon and macOS 26 or later.
 - MAMP or MAMP PRO 7.0 or later. The app supports the standard installation paths.
 - MySQL must be running to browse, restore, sync, or revert databases.
-- Homebrew is required for PHP and media setup. Apple’s command-line developer tools are needed if GMP must be built.
+- Homebrew can install missing FFmpeg tools and Autoconf. Building GMP requires Autoconf and Apple’s command-line developer tools.
 
 ## PHP setup
 
@@ -40,7 +40,7 @@ In XenForo Admin CP, open **Setup → Options → Search engine optimization (SE
 Open **Backup → Backup & Restore**, or use the external-drive button in the toolbar.
 
 - **Create Backup** saves selected site folders, user database dumps, copies of PHP configuration files, and other files in a portable folder. Connect to the appropriate MAMP MySQL server to select databases. For an application-consistent backup, pause writes while the files and databases are copied.
-- **Restore** verifies the selected item against the manifest before writing. Site files can go into a new or existing document root. An existing folder is saved beside the restored folder. A restored folder can be registered as a new MAMP PRO site through its Automation interface.
+- **Restore** verifies the selected item against the manifest before publishing it. New backups record POSIX file and directory permissions for restores to compatible filesystems. Replacing an existing document root keeps its root permissions and saves the original folder beside it. A restored folder can be registered as a new MAMP PRO site through its Automation interface.
 - **Database restore** uses the local MySQL connection and the app’s staging, replacement backup, and recovery workflow. Same-name imports and restores into another compatible database name are supported on the Mac. Use an account with privileges for the selected backup or restore operation.
 - **PHP restore** applies portable values to a selected installed PHP version. Full source configuration is kept in the backup for reference. Runtime-specific paths, extension binaries and directives that load code are left for review on the destination.
 - **iCloud Drive and USB** use macOS’s file picker. Select a folder in iCloud Drive or on an attached volume. Keep the entire portable folder together and wait for it to finish downloading on the destination. exFAT works for a shared Mac and Windows drive.

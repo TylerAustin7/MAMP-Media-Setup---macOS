@@ -78,7 +78,7 @@ struct SSLService: Sendable {
                 [names]
                 DNS.1 = \(host)\(ipNames)
                 """.write(to: config, atomically: true, encoding: .utf8)
-            try Self.run("/usr/bin/openssl", [
+            try TLSProcess.run("/usr/bin/openssl", [
                 "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "365",
                 "-config", config.path, "-keyout", certificate.privateKey.path,
                 "-out", certificate.certificate.path
@@ -280,10 +280,10 @@ struct SSLService: Sendable {
         }
         switch server {
         case .apache:
-            try Self.run(mampRoot.appendingPathComponent("Library/bin/httpd").path,
+            try TLSProcess.run(mampRoot.appendingPathComponent("Library/bin/httpd").path,
                          ["-t", "-f", temporary.path])
         case .nginx:
-            try Self.run(mampRoot.appendingPathComponent("Library/sbin/nginx").path,
+            try TLSProcess.run(mampRoot.appendingPathComponent("Library/sbin/nginx").path,
                          ["-t", "-e", "stderr", "-c", temporary.path])
         }
         let backup = storage.appendingPathComponent("\(server.rawValue)-\(UUID().uuidString).conf")
@@ -323,23 +323,6 @@ struct SSLService: Sendable {
             throw Failure("The certificate folder path contains characters the web server cannot use safely.")
         }
         return url.path
-    }
-
-    private static func run(_ executable: String, _ arguments: [String]) throws {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.standardOutput = output
-        process.standardError = output
-        process.standardInput = FileHandle.nullDevice
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let message = String(decoding: data.suffix(8192), as: UTF8.self)
-            throw Failure(message.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
     }
 
     struct Failure: LocalizedError {

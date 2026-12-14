@@ -44,6 +44,7 @@ struct HomebrewSheet: View {
         case .downloading: return "Downloading the official Homebrew installer…"
         case .verifying: return "Verifying the download and Apple installer signature…"
         case .ready: return "The verified installer is ready to open."
+        case .opening: return "Opening the package in macOS Installer…"
         case .handedOff: return "Complete the installation in Installer, then check again."
         case let .failed(message): return message
         case .idle:
@@ -55,7 +56,7 @@ struct HomebrewSheet: View {
 
     @ViewBuilder private var progress: some View {
         switch model.phase {
-        case .checking, .verifying:
+        case .checking, .verifying, .opening:
             ProgressView().accessibilityLabel(status)
         case .downloading:
             if let bytes = model.installerBytes {
@@ -73,8 +74,8 @@ struct HomebrewSheet: View {
             Button("Cancel Download", action: model.cancelDownload)
         } else if !model.phase.working {
             Button("Done") { dismiss() }
-            if model.phase == .ready {
-                Button("Open Installer", action: model.openInstaller)
+            if model.canOpenInstaller {
+                Button("Open Installer") { Task { await model.openInstaller() } }
                     .keyboardShortcut(.defaultAction)
             } else if model.canDownload && model.phase != .handedOff {
                 Button("Download Installer…", action: model.downloadInstaller)

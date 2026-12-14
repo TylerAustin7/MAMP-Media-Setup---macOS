@@ -60,20 +60,22 @@ enum MAMPWebTLS {
         return false
     }
 
-    static func reload(_ server: SSLWebServer, root: String, startIfStopped: Bool = true) throws {
+    @discardableResult
+    static func reload(_ server: SSLWebServer, root: String, startIfStopped: Bool = true) throws -> Bool {
         if let pid = try activePID(server, root: root) {
             let signal = server == .apache ? SIGUSR1 : SIGHUP
             guard kill(pid, signal) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
-            return
+            return true
         }
-        guard startIfStopped else { return }
+        guard startIfStopped else { return false }
         _ = try checkTarget(server, root: root)
         let script = "\(root)/bin/\(server == .apache ? "startApache" : "startNginx").sh"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
         process.arguments = [script]
+        process.environment = SetupProcess.childEnvironment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -82,6 +84,40 @@ enum MAMPWebTLS {
         guard process.terminationStatus == 0 else {
             throw SSLService.Failure("MAMP could not start \(server.rawValue). Inspect the MAMP web server log.")
         }
+        return true
+    }
+
+    static func verifyListenerClosed(_ port: Int, attempts: Int = 8) throws {
+        guard let value = UInt16(exactly: port), let endpoint = NWEndpoint.Port(rawValue: value) else {
+            throw SSLService.Failure("The managed HTTPS port is invalid.")
+        }
+        for _ in 0..<attempts {
+            if connectionRefused("127.0.0.1", port: endpoint), connectionRefused("::1", port: endpoint) { return }
+            Thread.sleep(forTimeInterval: 0.35)
+        }
+        throw SSLService.Failure("The HTTPS listener on port \(port) remained open after reloading. Check the MAMP web server log.")
+    }
+
+    private static func connectionRefused(_ host: NWEndpoint.Host, port: NWEndpoint.Port) -> Bool {
+        let queue = DispatchQueue(label: "dev.tyleraustin.mamp-media-setup.listener")
+        let connection = NWConnection(host: host, port: port, using: .tcp)
+        let outcome = OSAllocatedUnfairLock(initialState: false)
+        let finished = DispatchSemaphore(value: 0)
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .waiting(let error), .failed(let error):
+                if case .posix(.ECONNREFUSED) = error { outcome.withLock { $0 = true } }
+                finished.signal()
+            case .ready, .cancelled:
+                finished.signal()
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+        _ = finished.wait(timeout: .now() + 1)
+        connection.cancel()
+        return outcome.withLock { $0 }
     }
 
     static func verify(_ site: ManagedTLSSite, attempts: Int = 8) throws {
@@ -183,10 +219,16 @@ extension SSLService {
         let site = try managedSite(server)
         let change = try remove(server)
         do {
-            try MAMPWebTLS.reload(server, root: mampRoot.path, startIfStopped: false)
+            let reloaded = try MAMPWebTLS.reload(server, root: mampRoot.path, startIfStopped: false)
+            if reloaded, let site { try MAMPWebTLS.verifyListenerClosed(site.port) }
         } catch {
-            try rollBack(server, change: change)
-            throw Failure("\(error.localizedDescription) The previous configuration was recovered.")
+            do {
+                try rollBack(server, change: change)
+                try MAMPWebTLS.reload(server, root: mampRoot.path, startIfStopped: false)
+            } catch let recovery {
+                throw Failure("\(error.localizedDescription) The configuration backup is at \(change.backup.path). \(recovery.localizedDescription)")
+            }
+            throw Failure("\(error.localizedDescription) The previous configuration was restored and a reload was requested.")
         }
         if let site, let id = SystemTLS.identifier(for: site.certificate) {
             do { try SystemTLS.remove(id: id) }

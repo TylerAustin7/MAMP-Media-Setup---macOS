@@ -1,7 +1,8 @@
 // !$*UTF8*$!
 {
 	archiveVersion = 1;
-	classes = {};
+	classes = {
+	};
 	objectVersion = 56;
 	objects = {
 
@@ -26,28 +27,40 @@
 		A81F170B2AA1000100000107 /* BackupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000108 /* BackupSheet.swift */; };
 		A81F170B2AA1000100000109 /* SystemTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010A /* SystemTLS.swift */; };
 		A81F170B2AA100010000010B /* MAMPWebTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010C /* MAMPWebTLS.swift */; };
-		A81F170B2AA1000100000110 /* MAMP Local HTTPS.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010D; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		A81F170B2AA100010000011A /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000119; };
-		A81F170B2AA1000100000130 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000120; };
-		A81F170B2AA1000100000131 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000121; };
-		A81F170B2AA1000100000132 /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000122; };
-		A81F170B2AA1000100000133 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000123; };
-		A81F170B2AA1000100000134 /* icon-128.png in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000124; };
+		A81F170B2AA1000100000110 /* MAMP Local HTTPS.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A81F170B2AA100010000011A /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000119 /* SafariWebExtensionHandler.swift */; };
+		A81F170B2AA1000100000130 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000120 /* manifest.json */; };
+		A81F170B2AA1000100000131 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000121 /* popup.html */; };
+		A81F170B2AA1000100000132 /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000122 /* popup.css */; };
+		A81F170B2AA1000100000133 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000123 /* popup.js */; };
+		A81F170B2AA1000100000134 /* icon-128.png in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000124 /* icon-128.png */; };
 		A81F170B2AA1000100000140 /* FriendlyURLService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000141 /* FriendlyURLService.swift */; };
 		A81F170B2AA1000100000142 /* FriendlyURLSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000143 /* FriendlyURLSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		A81F170B2AA1000100000111 = {isa = PBXContainerItemProxy; containerPortal = A81F170B2AA1000100000001; proxyType = 1; remoteGlobalIDString = A81F170B2AA100010000010E; remoteInfo = "MAMP Local HTTPS"; };
+		A81F170B2AA1000100000111 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A81F170B2AA1000100000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A81F170B2AA100010000010E;
+			remoteInfo = "MAMP Local HTTPS";
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		A81F170B2AA100010000010F /* Embed App Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (A81F170B2AA1000100000110, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+		A81F170B2AA100010000010F /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A81F170B2AA1000100000110 /* MAMP Local HTTPS.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		A81F170B2AA1000100000112 = {isa = PBXTargetDependency; target = A81F170B2AA100010000010E; targetProxy = A81F170B2AA1000100000111; };
-/* End PBXTargetDependency section */
 
 /* Begin PBXFileReference section */
 		A81F170B2AA1000100000008 /* MAMP Media Setup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MAMP Media Setup.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -80,7 +93,7 @@
 		A81F170B2AA1000100000121 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = Sources/MAMPMediaSetup/Resources/BrowserExtension/popup.html; sourceTree = SOURCE_ROOT; };
 		A81F170B2AA1000100000122 /* popup.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; name = popup.css; path = Sources/MAMPMediaSetup/Resources/BrowserExtension/popup.css; sourceTree = SOURCE_ROOT; };
 		A81F170B2AA1000100000123 /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popup.js; path = Sources/MAMPMediaSetup/Resources/BrowserExtension/popup.js; sourceTree = SOURCE_ROOT; };
-		A81F170B2AA1000100000124 /* icon-128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = icon-128.png; path = Sources/MAMPMediaSetup/Resources/BrowserExtension/icon-128.png; sourceTree = SOURCE_ROOT; };
+		A81F170B2AA1000100000124 /* icon-128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "icon-128.png"; path = "Sources/MAMPMediaSetup/Resources/BrowserExtension/icon-128.png"; sourceTree = SOURCE_ROOT; };
 		A81F170B2AA1000100000141 /* FriendlyURLService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendlyURLService.swift; sourceTree = "<group>"; };
 		A81F170B2AA1000100000143 /* FriendlyURLSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendlyURLSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -89,10 +102,18 @@
 		A81F170B2AA1000100000005 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = (A81F170B2AA1000100000082 /* Sparkle in Frameworks */,);
+			files = (
+				A81F170B2AA1000100000082 /* Sparkle in Frameworks */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A81F170B2AA1000100000115 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A81F170B2AA1000100000115 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -108,7 +129,10 @@
 		};
 		A81F170B2AA1000100000007 /* Products */ = {
 			isa = PBXGroup;
-			children = (A81F170B2AA1000100000008 /* MAMP Media Setup.app */, A81F170B2AA100010000010D, );
+			children = (
+				A81F170B2AA1000100000008 /* MAMP Media Setup.app */,
+				A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */,
+			);
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -150,7 +174,21 @@
 			path = AppMetadata;
 			sourceTree = "<group>";
 		};
-		A81F170B2AA100010000011B /* SafariExtension */ = {isa = PBXGroup; children = (A81F170B2AA1000100000119, A81F170B2AA100010000011C, A81F170B2AA100010000011D, A81F170B2AA1000100000120, A81F170B2AA1000100000121, A81F170B2AA1000100000122, A81F170B2AA1000100000123, A81F170B2AA1000100000124, ); path = SafariExtension; sourceTree = "<group>"; };
+		A81F170B2AA100010000011B /* SafariExtension */ = {
+			isa = PBXGroup;
+			children = (
+				A81F170B2AA1000100000119 /* SafariWebExtensionHandler.swift */,
+				A81F170B2AA100010000011C /* Info.plist */,
+				A81F170B2AA100010000011D /* SafariExtension.entitlements */,
+				A81F170B2AA1000100000120 /* manifest.json */,
+				A81F170B2AA1000100000121 /* popup.html */,
+				A81F170B2AA1000100000122 /* popup.css */,
+				A81F170B2AA1000100000123 /* popup.js */,
+				A81F170B2AA1000100000124 /* icon-128.png */,
+			);
+			path = SafariExtension;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -163,23 +201,34 @@
 				A81F170B2AA1000100000006 /* Resources */,
 				A81F170B2AA100010000010F /* Embed App Extensions */,
 			);
-			buildRules = ();
-			dependencies = (A81F170B2AA1000100000112, );
+			buildRules = (
+			);
+			dependencies = (
+				A81F170B2AA1000100000112 /* PBXTargetDependency */,
+			);
 			name = "MAMP Media Setup";
-			packageProductDependencies = (A81F170B2AA1000100000084 /* Sparkle */,);
+			packageProductDependencies = (
+				A81F170B2AA1000100000084 /* Sparkle */,
+			);
 			productName = "MAMP Media Setup";
 			productReference = A81F170B2AA1000100000008 /* MAMP Media Setup.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A81F170B2AA100010000010E /* MAMP Local HTTPS */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A81F170B2AA1000100000116;
-			buildPhases = (A81F170B2AA1000100000113, A81F170B2AA1000100000115, A81F170B2AA1000100000114, );
-			buildRules = ();
-			dependencies = ();
+			buildConfigurationList = A81F170B2AA1000100000116 /* Build configuration list for PBXNativeTarget "MAMP Local HTTPS" */;
+			buildPhases = (
+				A81F170B2AA1000100000113 /* Sources */,
+				A81F170B2AA1000100000115 /* Frameworks */,
+				A81F170B2AA1000100000114 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
 			name = "MAMP Local HTTPS";
 			productName = "MAMP Local HTTPS";
-			productReference = A81F170B2AA100010000010D;
+			productReference = A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -190,20 +239,30 @@
 			attributes = {
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
-					A81F170B2AA1000100000003 = {CreatedOnToolsVersion = 27.2;};
+					A81F170B2AA1000100000003 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = A81F170B2AA1000100000017 /* Build configuration list for PBXProject "MAMP Media Setup" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
-			knownRegions = (en, Base,);
+			knownRegions = (
+				en,
+				Base,
+			);
 			mainGroup = A81F170B2AA1000100000002;
+			packageReferences = (
+				A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			productRefGroup = A81F170B2AA1000100000007 /* Products */;
-			packageReferences = (A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */,);
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A81F170B2AA1000100000003 /* MAMP Media Setup */, A81F170B2AA100010000010E, );
+			targets = (
+				A81F170B2AA1000100000003 /* MAMP Media Setup */,
+				A81F170B2AA100010000010E /* MAMP Local HTTPS */,
+			);
 		};
 /* End PBXProject section */
 
@@ -217,7 +276,18 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A81F170B2AA1000100000114 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A81F170B2AA1000100000130, A81F170B2AA1000100000131, A81F170B2AA1000100000132, A81F170B2AA1000100000133, A81F170B2AA1000100000134, ); runOnlyForDeploymentPostprocessing = 0; };
+		A81F170B2AA1000100000114 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A81F170B2AA1000100000130 /* manifest.json in Resources */,
+				A81F170B2AA1000100000131 /* popup.html in Resources */,
+				A81F170B2AA1000100000132 /* popup.css in Resources */,
+				A81F170B2AA1000100000133 /* popup.js in Resources */,
+				A81F170B2AA1000100000134 /* icon-128.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -247,8 +317,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A81F170B2AA1000100000113 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A81F170B2AA100010000011A, ); runOnlyForDeploymentPostprocessing = 0; };
+		A81F170B2AA1000100000113 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A81F170B2AA100010000011A /* SafariWebExtensionHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A81F170B2AA1000100000112 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A81F170B2AA100010000010E /* MAMP Local HTTPS */;
+			targetProxy = A81F170B2AA1000100000111 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A81F170B2AA1000100000019 /* Debug */ = {
@@ -285,15 +370,19 @@
 				CODE_SIGN_ENTITLEMENTS = AppMetadata/MAMPMediaSetup.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_TEAM = 8NPYWSGZKN;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				EXECUTABLE_NAME = MAMPMediaSetup;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AppMetadata/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MARKETING_VERSION = 1.11;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup";
 				PRODUCT_MODULE_NAME = MAMPMediaSetup;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -307,15 +396,19 @@
 				CODE_SIGN_ENTITLEMENTS = AppMetadata/MAMPMediaSetup.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_TEAM = 8NPYWSGZKN;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				EXECUTABLE_NAME = MAMPMediaSetup;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AppMetadata/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MARKETING_VERSION = 1.11;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup";
 				PRODUCT_MODULE_NAME = MAMPMediaSetup;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -330,14 +423,18 @@
 				CODE_SIGN_ENTITLEMENTS = SafariExtension/SafariExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_TEAM = 8NPYWSGZKN;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SafariExtension/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.11;
+				MARKETING_VERSION = 1.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup.local-https";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -352,14 +449,18 @@
 				CODE_SIGN_ENTITLEMENTS = SafariExtension/SafariExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 12;
+				CURRENT_PROJECT_VERSION = 13;
 				DEVELOPMENT_TEAM = 8NPYWSGZKN;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SafariExtension/Info.plist;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.11;
+				MARKETING_VERSION = 1.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup.local-https";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -372,23 +473,41 @@
 /* Begin XCConfigurationList section */
 		A81F170B2AA1000100000017 /* Build configuration list for PBXProject "MAMP Media Setup" */ = {
 			isa = XCConfigurationList;
-			buildConfigurations = (A81F170B2AA1000100000019 /* Debug */, A81F170B2AA1000100000020 /* Release */,);
+			buildConfigurations = (
+				A81F170B2AA1000100000019 /* Debug */,
+				A81F170B2AA1000100000020 /* Release */,
+			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		A81F170B2AA1000100000018 /* Build configuration list for PBXNativeTarget "MAMP Media Setup" */ = {
 			isa = XCConfigurationList;
-			buildConfigurations = (A81F170B2AA1000100000021 /* Debug */, A81F170B2AA1000100000022 /* Release */,);
+			buildConfigurations = (
+				A81F170B2AA1000100000021 /* Debug */,
+				A81F170B2AA1000100000022 /* Release */,
+			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A81F170B2AA1000100000116 = {isa = XCConfigurationList; buildConfigurations = (A81F170B2AA1000100000117, A81F170B2AA1000100000118, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A81F170B2AA1000100000116 /* Build configuration list for PBXNativeTarget "MAMP Local HTTPS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A81F170B2AA1000100000117 /* Debug */,
+				A81F170B2AA1000100000118 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
-			requirement = {kind = exactVersion; version = 2.10.1;};
+			requirement = {
+				kind = exactVersion;
+				version = 2.10.1;
+			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 

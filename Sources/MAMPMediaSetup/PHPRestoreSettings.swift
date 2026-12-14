@@ -47,13 +47,16 @@ enum PHPRestoreSettings {
         var updated = ""
         var inGlobal = true
         var applied = Set<String>()
-        for line in baseline.components(separatedBy: .newlines) {
+        var lines = baseline.components(separatedBy: "\n")
+        if lines.last == "" { lines.removeLast() }
+        for line in lines {
             if isScopedSection(line) {
                 if inGlobal { appendMissing(settings, applied: applied, to: &updated) }
                 inGlobal = false
             }
             if inGlobal, let (key, _) = assignment(line), let setting = settings[key] {
-                updated += "\(key) = \(setting)\n"
+                let lineEnding = line.hasSuffix("\r") ? "\r\n" : "\n"
+                updated += "\(key) = \(setting)\(lineEnding)"
                 applied.insert(key)
             } else {
                 updated += line + "\n"
@@ -131,7 +134,9 @@ enum PHPRestoreSettings {
         let missing = Set(values.keys).subtracting(applied).sorted()
         guard !missing.isEmpty else { return }
         result += "\n; Settings restored by MAMP Media Setup\n"
-        for key in missing { result += "\(key) = \(values[key]!)\n" }
+        for key in missing {
+            if let value = values[key] { result += "\(key) = \(value)\n" }
+        }
         result += "\n"
     }
 }

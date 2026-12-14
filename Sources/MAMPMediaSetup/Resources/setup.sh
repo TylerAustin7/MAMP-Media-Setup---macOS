@@ -140,7 +140,9 @@ want_ffmpeg=no
 [[ ",$flags," != *,gmp,* ]] || want_gmp=yes
 [[ ",$flags," != *,imagick,* ]] || want_imagick=yes
 [[ ",$flags," != *,ffmpeg,* ]] || want_ffmpeg=yes
-[[ -n "$flags" || "$action" == build-check ]] || fail "Select at least one change."
+if [[ "$action" == apply && ! "$flags" =~ ^(gmp|imagick|ffmpeg|uploads)(,(gmp|imagick|ffmpeg|uploads))*$ ]]; then
+    fail "Select at least one supported change."
+fi
 
 fetch() {
     /usr/bin/curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location --silent --show-error \
@@ -235,23 +237,35 @@ backups=()
 stage_file() {
     local kind="$1" source="$2" target="$3"
     shift 3
-    local next="$work/staged.${#targets[@]}"
+    local index="${#targets[@]}" next baseline
+    next="$work/staged.$index"
+    baseline="$work/config-input.$index"
     [[ -f "$source" && ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] ||
         fail "Cannot safely read or replace $target."
-    /usr/bin/perl "$resources/config.pl" "$kind" "$source" "$next" "$@"
-    if [[ -f "$target" ]] && /usr/bin/cmp -s "$target" "$next"; then
-        return 0
+    if [[ "$source" == "$target" ]]; then
+        /bin/cp -p "$source" "$baseline"
+        /usr/bin/perl "$resources/config.pl" "$kind" "$baseline" "$next" "$@"
+        [[ ! -L "$target" ]] && /usr/bin/cmp -s "$target" "$baseline" ||
+            fail "$target changed during setup. Run setup again."
+        if /usr/bin/cmp -s "$baseline" "$next"; then
+            /bin/rm -f "$baseline"
+            return 0
+        fi
+    else
+        [[ ! -e "$target" ]] || fail "$target was created while setup was preparing it."
+        /usr/bin/perl "$resources/config.pl" "$kind" "$source" "$next" "$@"
+        [[ ! -e "$target" && ! -L "$target" ]] || fail "$target was created while setup was preparing it."
     fi
-    queue_file "$next" "$target"
+    queue_file "$next" "$target" "$baseline"
 }
 
 queue_file() {
-    local contents="$1" target="$2" index="${#targets[@]}"
+    local contents="$1" target="$2" baseline="${3:-$2}" index="${#targets[@]}"
     [[ ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] || fail "Cannot safely replace $target."
     staged+=("$contents")
     targets+=("$target")
-    if [[ -f "$target" ]]; then
-        /bin/cp -p "$target" "$work/original.$index"
+    if [[ -f "$baseline" ]]; then
+        /bin/cp -p "$baseline" "$work/original.$index"
         existing+=(yes)
     else
         existing+=(no)
@@ -370,23 +384,50 @@ fi
 validate_nginx() {
     local source="$1" target="$2" temporary result=0
     temporary="$(/usr/bin/mktemp "${target%/*}/.mamp-media-nginx.XXXXXXXX")" || return 1
-    if ! /bin/cp "$source" "$temporary" || ! "$mamp/Library/sbin/nginx" -t -c "$temporary"; then
+    if ! /bin/cp "$source" "$temporary"; then
         result=1
+    elif /usr/bin/perl -e 'alarm 30; exec @ARGV or die "Could not run nginx: $!\n";' \
+            "$mamp/Library/sbin/nginx" -t -e stderr -c "$temporary"; then
+        result=0
+    else
+        result=$?
+        if [[ "$result" == 142 ]]; then say "Nginx did not finish validating its configuration within 30 seconds."; fi
     fi
     /bin/rm -f "$temporary"
     return "$result"
 }
 
 changed=0
+publish_file() {
+    /usr/bin/perl -e 'rename($ARGV[0], $ARGV[1]) or die "Could not replace $ARGV[1]: $!\n";' "$1" "$2"
+}
+
+restore_saved_file() {
+    local target="$1" backup="$2" installed="$3" temporary
+    temporary="$(/usr/bin/mktemp "$target.rollback-media.XXXXXXXX")" || return 1
+    if ! /bin/cp -p "$backup" "$temporary" ||
+       [[ -L "$target" ]] || ! /usr/bin/cmp -s "$target" "$installed" ||
+       ! publish_file "$temporary" "$target"; then
+        /bin/rm -f "$temporary"
+        return 1
+    fi
+}
+
 rollback() {
-    local i
+    local i failed=0
     for (( i=changed-1; i>=0; i-- )); do
-        if [[ "${existing[i]}" == yes ]]; then
-            /bin/cp -p "${backups[i]}" "${targets[i]}" || say "Restore from ${backups[i]}"
+        if [[ -L "${targets[i]}" ]] || ! /usr/bin/cmp -s "${targets[i]}" "${staged[i]}"; then
+            say "Kept ${targets[i]} because it changed after setup installed it."
+            if [[ "${existing[i]}" == yes ]]; then say "Original backup: ${backups[i]}"; fi
+            failed=1
+        elif [[ "${existing[i]}" == yes ]]; then
+            restore_saved_file "${targets[i]}" "${backups[i]}" "${staged[i]}" ||
+                { say "Restore from ${backups[i]}"; failed=1; }
         else
-            /bin/rm -f "${targets[i]}" || say "Remove the new file ${targets[i]} before retrying."
+            /bin/rm -f "${targets[i]}" || { say "Remove the new file ${targets[i]} before retrying."; failed=1; }
         fi
     done
+    return "$failed"
 }
 
 for (( i=0; i<${#targets[@]}; i++ )); do
@@ -398,9 +439,10 @@ for (( i=0; i<${#targets[@]}; i++ )); do
         validate_nginx "${staged[i]}" "$target"
     fi
     if [[ "${existing[i]}" == yes ]]; then
-        /usr/bin/cmp -s "$target" "$work/original.$i" || fail "$target changed during setup. Run setup again."
+        [[ ! -L "$target" ]] && /usr/bin/cmp -s "$target" "$work/original.$i" ||
+            fail "$target changed during setup. Run setup again."
         backup="$(/usr/bin/mktemp "$target.pre-mamp-media.XXXXXXXX")"
-        /bin/cp -p "$target" "$backup"
+        /bin/cp -p "$work/original.$i" "$backup"
         backups+=("$backup")
         say "Backup: $backup"
     else
@@ -415,7 +457,7 @@ commit() {
         target="${targets[i]}"
         temporary="$(/usr/bin/mktemp "$target.stage-media.XXXXXXXX")" || return 1
         if [[ "${existing[i]}" == yes ]]; then
-            if ! /usr/bin/cmp -s "$target" "$work/original.$i" || ! /bin/cp -p "$target" "$temporary"; then
+            if [[ -L "$target" ]] || ! /usr/bin/cmp -s "$target" "$work/original.$i" || ! /bin/cp -p "$target" "$temporary"; then
                 /bin/rm -f "$temporary"
                 return 1
             fi
@@ -423,16 +465,30 @@ commit() {
             /bin/rm -f "$temporary"
             return 1
         fi
-        if ! /bin/cat "${staged[i]}" > "$temporary" || ! /bin/mv -f "$temporary" "$target"; then
+        if ! /bin/cat "${staged[i]}" > "$temporary"; then
             /bin/rm -f "$temporary"
             return 1
+        fi
+        if [[ "${existing[i]}" == yes ]]; then
+            if [[ -L "$target" ]] || ! /usr/bin/cmp -s "$target" "$work/original.$i" ||
+               ! publish_file "$temporary" "$target"; then
+                /bin/rm -f "$temporary"
+                return 1
+            fi
+        else
+            # Link only if the target is still absent. A concurrent file creation must win.
+            if ! /usr/bin/perl -e 'link($ARGV[0], $ARGV[1]) or die "Could not create $ARGV[1]: $!\n";' "$temporary" "$target"; then
+                /bin/rm -f "$temporary"
+                return 1
+            fi
+            /bin/rm -f "$temporary"
         fi
         (( changed+=1 ))
         say "Updated $target"
     done
 }
 if ! commit; then
-    rollback
+    rollback || fail "A configuration file could not be saved. Review the files listed above to finish recovery."
     fail "A configuration file could not be saved. Changes made during this attempt were rolled back."
 fi
 
@@ -447,7 +503,7 @@ if [[ "$edition" != pro ]]; then
         }
         echo "Standard MAMP PHP settings passed the runtime check.\n";
     ' "$upload" "$want_gmp" "$want_imagick"; then
-        rollback
+        rollback || fail "MAMP PHP verification failed. Review the files listed above to finish recovery."
         fail "MAMP PHP verification failed. Configuration changes were rolled back."
     fi
 fi

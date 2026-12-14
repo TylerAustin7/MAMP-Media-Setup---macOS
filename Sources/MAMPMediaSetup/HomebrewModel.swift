@@ -34,14 +34,15 @@ private struct HomebrewRelease: Decodable, Sendable {
 }
 
 private enum HomebrewError: LocalizedError {
-    case release, installer, integrity, signature, open
+    case release, installer, integrity, signature, notarization, open
 
     var errorDescription: String? {
         switch self {
         case .release: "GitHub didn’t return a valid Homebrew release."
         case .installer: "The official installer could not be downloaded."
         case .integrity: "The installer’s size or SHA-256 digest did not match the GitHub release."
-        case .signature: "The installer did not pass the Homebrew Developer ID and Apple notarization checks."
+        case .signature: "The installer did not pass the Homebrew Developer ID signature check."
+        case .notarization: "macOS could not confirm Apple notarization for this installer."
         case .open: "macOS could not open Installer."
         }
     }
@@ -51,10 +52,10 @@ private enum HomebrewError: LocalizedError {
 @Observable
 final class HomebrewModel {
     enum Phase: Equatable {
-        case idle, checking, downloading, verifying, ready, handedOff, failed(String)
+        case idle, checking, downloading, verifying, ready, opening, handedOff, failed(String)
 
         var working: Bool {
-            self == .checking || self == .downloading || self == .verifying
+            self == .checking || self == .downloading || self == .verifying || self == .opening
         }
     }
 
@@ -70,6 +71,7 @@ final class HomebrewModel {
     var latestVersion: String? { release?.version }
     var installerBytes: Int64? { release?.installer?.size }
     var canDownload: Bool { release?.installer != nil && !phase.working }
+    var canOpenInstaller: Bool { package != nil && !phase.working }
     var updateAvailable: Bool {
         guard let installedVersion, let latestVersion else { return false }
         return installedVersion.compare(latestVersion, options: .numeric) == .orderedAscending
@@ -163,21 +165,41 @@ final class HomebrewModel {
         download?.cancel()
     }
 
-    func openInstaller() {
-        guard phase == .ready, let package else { return }
-        guard NSWorkspace.shared.open(package) else {
-            phase = .failed(HomebrewError.open.localizedDescription)
+    func openInstaller() async {
+        guard canOpenInstaller, let package, let asset = release?.installer else { return }
+        phase = .verifying
+        do {
+            try await Task.detached(priority: .utility) {
+                try Self.verify(package, asset: asset)
+            }.value
+        } catch {
+            removePackage()
+            phase = .failed(error.localizedDescription)
             return
         }
-        self.package = nil
-        phase = .handedOff
+
+        phase = .opening
+        let installer = URL(fileURLWithPath: "/System/Library/CoreServices/Installer.app", isDirectory: true)
+        do {
+            _ = try await NSWorkspace.shared.open([package], withApplicationAt: installer,
+                                                  configuration: NSWorkspace.OpenConfiguration())
+            self.package = nil
+            phase = .handedOff
+        } catch {
+            phase = .failed("\(HomebrewError.open.localizedDescription) \(error.localizedDescription)")
+        }
     }
 
     func discardPackage() {
+        guard canOpenInstaller else { return }
+        removePackage()
+        phase = .idle
+    }
+
+    private func removePackage() {
         guard let package else { return }
         try? FileManager.default.removeItem(at: package.deletingLastPathComponent())
         self.package = nil
-        phase = .idle
     }
 
     private func updateProgress(_ bytes: Int64) {
@@ -202,10 +224,17 @@ final class HomebrewModel {
             $0.trimmingCharacters(in: .whitespaces).hasPrefix("1. ")
         }
         guard signature.contains("Status: signed by a developer certificate issued by Apple for distribution"),
-              signature.contains("Notarization: trusted by the Apple notary service"),
               signer?.trimmingCharacters(in: .whitespaces)
                 .wholeMatch(of: #/^1\. Developer ID Installer: .+ \(927JGANW46\)$/#) != nil else {
             throw HomebrewError.signature
+        }
+
+        if !signature.contains("Notarization: trusted by the Apple notary service") {
+            let assessment = try? command("/usr/sbin/spctl", arguments: ["--assess", "--type", "install", "--verbose=2", url.path])
+            guard assessment?.split(whereSeparator: \.isNewline).contains("source=Notarized Developer ID") == true,
+                  assessment?.contains("override=") == false else {
+                throw HomebrewError.notarization
+            }
         }
     }
 
@@ -213,10 +242,11 @@ final class HomebrewModel {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        var environment = ProcessInfo.processInfo.environment
+        var environment = SetupProcess.childEnvironment
         environment["LC_ALL"] = "C"
         environment["HOMEBREW_NO_AUTO_UPDATE"] = "1"
         process.environment = environment
+        process.standardInput = FileHandle.nullDevice
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output

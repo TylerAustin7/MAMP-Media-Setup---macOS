@@ -16,7 +16,12 @@ account=dev.tyleraustin.mamp-media-setup
 repository=https://github.com/TylerAustin7/MAMP-Media-Setup---macOS
 
 /usr/bin/codesign --verify --deep --strict "$app"
+developer_id='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 for bundle in "$app" "$app/Contents/PlugIns/MAMP Local HTTPS.appex"; do
+    if ! /usr/bin/codesign --verify --strict --test-requirement "=$developer_id" "$bundle"; then
+        printf '%s\n' "Sign $bundle with a Developer ID Application certificate before preparing a release." >&2
+        exit 1
+    fi
     executable="$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")"
     if [[ "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/$executable")" != arm64 ]]; then
         printf '%s\n' "The release requires an Apple silicon-only executable in $bundle." >&2
@@ -38,17 +43,33 @@ if [[ -n "$(/bin/ls -A "$output")" ]]; then
     exit 1
 fi
 base="MAMP-Media-Setup-$version"
-/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$output/$base.zip"
-/bin/cp "$root/CHANGELOG.md" "$output/$base.md"
+staging="$(/usr/bin/mktemp -d "$output/.mamp-release.XXXXXXXX")"
+trap '/bin/rm -rf "$staging"' EXIT
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$staging/$base.zip"
+/bin/cp "$root/CHANGELOG.md" "$staging/$base.md"
 "$tools/generate_appcast" --account "$account" --maximum-deltas 0 \
     --download-url-prefix "$repository/releases/download/v$version/" \
-    --link "$repository/releases" --embed-release-notes "$output"
-/usr/bin/xmllint --noout "$output/appcast.xml"
+    --link "$repository/releases" --embed-release-notes "$staging"
+/usr/bin/xmllint --noout "$staging/appcast.xml"
 hardware="$(/usr/bin/xmllint --xpath \
     'string(/rss/channel/item/*[local-name()="hardwareRequirements" and namespace-uri()="http://www.andymatuschak.org/xml-namespaces/sparkle"])' \
-    "$output/appcast.xml")"
+    "$staging/appcast.xml")"
 if [[ "$hardware" != arm64 ]]; then
     printf '%s\n' 'The Sparkle appcast must require Apple silicon.' >&2
     exit 1
 fi
+signature="$(/usr/bin/xmllint --xpath \
+    'string(/rss/channel/item/enclosure/@*[local-name()="edSignature" and namespace-uri()="http://www.andymatuschak.org/xml-namespaces/sparkle"])' \
+    "$staging/appcast.xml")"
+if [[ ! "$signature" =~ ^[A-Za-z0-9+/]{86}==$ ]]; then
+    printf '%s\n' 'The Sparkle appcast is missing the update archive signature.' >&2
+    exit 1
+fi
+feed_signature="$(/usr/bin/xmllint --xpath \
+    'string(/comment()[starts-with(., " sparkle-signatures:")][last()])' "$staging/appcast.xml")"
+if ! /usr/bin/grep -Eq '^edSignature: [A-Za-z0-9+/]{86}==$' <<< "$feed_signature"; then
+    printf '%s\n' 'The Sparkle appcast itself is unsigned.' >&2
+    exit 1
+fi
+/bin/mv "$staging/$base.zip" "$staging/appcast.xml" "$output/"
 printf '%s\n' "$output/$base.zip" "$output/appcast.xml"

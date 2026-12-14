@@ -130,7 +130,7 @@ struct DatabaseHelpSheet: View {
         Group {
             section("Mac", "A Mac with Apple silicon and macOS \(SetupBundleMetadata.minimumMacOSVersion) or later.")
             section("MAMP installation", "MAMP or MAMP PRO \(SetupBundleMetadata.minimumMAMPVersion) or later. Releases in the 7.x and 8.x series and newer releases qualify.")
-            section("Homebrew", "Homebrew is required for PHP and media setup. Open Homebrew › Check for Homebrew Updates to check the latest release or download the official Apple silicon installer.")
+            section("Homebrew", "Homebrew can install missing FFmpeg tools and Autoconf for GMP builds. Open Homebrew › Check for Homebrew Updates to check the latest release or download the official Apple silicon installer.")
             VStack(alignment: .leading, spacing: 6) {
                 Text("Detected on this Mac").font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach([Edition.mamp, .pro], id: \.self) { edition in

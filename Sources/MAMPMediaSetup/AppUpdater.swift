@@ -8,8 +8,8 @@ final class AppUpdater: ObservableObject {
     private var controller: SPUStandardUpdaterController?
     private var availability: NSKeyValueObservation?
 
-    init() {
-        guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
+    func start() {
+        guard controller == nil, Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return }
         let controller = SPUStandardUpdaterController(
             startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil
         )

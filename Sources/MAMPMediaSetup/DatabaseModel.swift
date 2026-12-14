@@ -67,6 +67,12 @@ struct DatabaseServer {
     let identifier: String
     let version: String
     let directory: String
+    let lowerCaseTableNames: Int
+
+    func schemaNamesMatch(_ first: String, _ second: String) -> Bool {
+        if lowerCaseTableNames == 0 { return first.utf8.elementsEqual(second.utf8) }
+        return first.lowercased().utf8.elementsEqual(second.lowercased().utf8)
+    }
 }
 
 struct DatabaseSnapshot: Identifiable {
@@ -112,18 +118,19 @@ struct DatabaseImportOptions: Equatable {
 
 enum DatabaseSource: Equatable {
     case file(URL)
+    case stagedSQL(URL)
     case schema(String, DatabaseTransferConnection)
 
     var label: String {
         switch self {
-        case let .file(url): url.lastPathComponent
+        case let .file(url), let .stagedSQL(url): url.lastPathComponent
         case let .schema(name, _): name
         }
     }
 
     var defaultFilename: String {
         switch self {
-        case let .file(url): url.lastPathComponent
+        case let .file(url), let .stagedSQL(url): url.lastPathComponent
         case let .schema(name, _): name + ".sql"
         }
     }
@@ -210,6 +217,15 @@ final class DatabaseModel {
         return DatabaseTransferConnection(arguments: connectionArguments, identifier: server.identifier, passwordLine: passwordLine)
     }
 
+    func schemaNamesMatch(_ first: String, _ second: String) -> Bool {
+        server?.schemaNamesMatch(first, second) ?? first.utf8.elementsEqual(second.utf8)
+    }
+
+    func schema(named name: String) -> DatabaseSchema? {
+        schemas.first { $0.name.utf8.elementsEqual(name.utf8) }
+            ?? schemas.first { schemaNamesMatch($0.name, name) }
+    }
+
     var restorePoints: [DatabaseSnapshot] {
         guard let server else { return [] }
         return snapshots.filter { $0.server == server.identifier }
@@ -248,8 +264,8 @@ final class DatabaseModel {
         defer { busy = false }
         do {
             try await queryCatalog(with: connectionArguments)
-            try await loadHistory()
             status = "Connected to MySQL \(server?.version ?? "")"
+            await refreshHistory()
         } catch {
             clearConnection()
             didFail = true
@@ -259,14 +275,22 @@ final class DatabaseModel {
     }
 
     func schedule(_ action: DatabaseAction, at date: Date) {
-        guard date > Date(), scheduledTask == nil else { return }
-        let destination = transferConnection
         let interval = date.timeIntervalSinceNow
+        guard interval > 0, scheduledTask == nil, !busy else { return }
+        let destination = transferConnection
+        guard !action.needsDestinationConnection || destination != nil else {
+            didFail = true
+            status = "Connect to MySQL before scheduling this operation."
+            output = status
+            return
+        }
+        didFail = false
+        output = ""
         scheduledTime = date
         status = "Sync scheduled for \(date.formatted(date: .abbreviated, time: .shortened))."
         scheduledTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(interval)) } catch { return }
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             self.scheduledTask = nil
             self.scheduledTime = nil
             guard !self.busy, !action.needsDestinationConnection || self.transferConnection == destination else {
@@ -285,9 +309,16 @@ final class DatabaseModel {
         status = "Scheduled sync canceled."
     }
 
-    func perform(_ action: DatabaseAction) async {
+    @discardableResult
+    func perform(_ action: DatabaseAction) async -> Bool {
         let destination = transferConnection
-        guard !busy, !action.needsDestinationConnection || destination != nil else { return }
+        guard !busy else { return false }
+        guard !action.needsDestinationConnection || destination != nil else {
+            didFail = true
+            status = "Connect to MySQL before running this operation."
+            output = status
+            return false
+        }
         busy = true
         status = "Running \(action.verb.lowercased())…"
         didFail = false
@@ -298,10 +329,10 @@ final class DatabaseModel {
             case let .export(source, url):
                 try await export(source, to: url)
             case let .restore(target, source, sync, options):
-                guard let destination else { return }
+                guard let destination else { return false }
                 try await restore(target, from: source, using: destination, sync: sync, options: options)
             case let .revert(snapshot):
-                guard let destination else { return }
+                guard let destination else { return false }
                 try await runDatabase(["revert"] + destination.arguments + [snapshot.id], input: destination.passwordLine)
             }
             status = "Database operation complete."
@@ -312,8 +343,9 @@ final class DatabaseModel {
         }
         if let destination, action.needsDestinationConnection {
             if (try? await queryCatalog(with: destination.arguments)) == nil { clearConnection() }
-            try? await loadHistory()
+            await refreshHistory()
         }
+        return !didFail
     }
 
     private func restore(_ target: DatabaseDestination, from source: DatabaseSource,
@@ -330,6 +362,8 @@ final class DatabaseModel {
         case let .file(url):
             if url.startAccessingSecurityScopedResource() { scopedFile = url }
             sourceArguments = ["file", url.path]
+        case let .stagedSQL(url):
+            sourceArguments = ["staged-sql", url.path]
         case let .schema(name, sourceConnection):
             if sourceConnection.identifier == connection.identifier {
                 sourceArguments = ["schema", name]
@@ -338,7 +372,7 @@ final class DatabaseModel {
                 workingDirectory = directory
                 let dump = directory.appendingPathComponent("source.sql")
                 try await createExport(of: source, at: dump)
-                sourceArguments = ["file", dump.path]
+                sourceArguments = ["staged-sql", dump.path]
             }
         }
         let command = ["restore"] + connection.arguments + [target.name, target.encoding, target.collation]
@@ -369,11 +403,17 @@ final class DatabaseModel {
 
     private func createExport(of source: DatabaseSource, at staging: URL) async throws {
         switch source {
-        case let .file(url):
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            try FileManager.default.copyItem(at: url, to: staging)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+        case let .file(url), let .stagedSQL(url):
+            try await Task.detached(priority: .utility) {
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                let input = url.resolvingSymlinksInPath()
+                guard try input.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw SetupProcess.Failure.command("Choose a readable SQL dump file.")
+                }
+                try FileManager.default.copyItem(at: input, to: staging)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+            }.value
         case let .schema(name, sourceConnection):
             guard FileManager.default.createFile(atPath: staging.path, contents: nil,
                                                  attributes: [.posixPermissions: 0o600]) else {
@@ -414,8 +454,10 @@ final class DatabaseModel {
         var encodings: [String: [String]] = [:]
         for line in result {
             let fields = line.components(separatedBy: "\t")
-            if fields.count == 4 && fields[0] == "server" {
-                current = DatabaseServer(identifier: fields[1], version: fields[2], directory: fields[3])
+            if fields.count == 5 && fields[0] == "server",
+               let lowerCaseTableNames = Int(fields[4]), (0...2).contains(lowerCaseTableNames) {
+                current = DatabaseServer(identifier: fields[1], version: fields[2], directory: fields[3],
+                                         lowerCaseTableNames: lowerCaseTableNames)
             } else if fields.count == 4 && fields[0] == "schema" {
                 loaded.append(DatabaseSchema(name: fields[1], encoding: fields[2], collation: fields[3]))
             } else if fields.count == 3 && fields[0] == "collation" {
@@ -427,6 +469,15 @@ final class DatabaseModel {
         schemas = loaded
         collations = encodings
         catalogConnection = arguments
+    }
+
+    private func refreshHistory() async {
+        do {
+            try await loadHistory()
+        } catch {
+            snapshots = []
+            append(error.localizedDescription)
+        }
     }
 
     private func loadHistory() async throws {

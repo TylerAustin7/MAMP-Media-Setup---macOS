@@ -79,7 +79,7 @@ struct DatabaseDialog: View {
             guard model.connected, let destination else { return nil }
             if case let .schema(sourceName, sourceConnection) = source,
                sourceConnection.identifier == model.server?.identifier,
-               sourceName.caseInsensitiveCompare(destination.name) == .orderedSame { return nil }
+               model.schemaNamesMatch(sourceName, destination.name) { return nil }
             return .restore(destination, source, sync: true)
         case .folder:
             guard let outputFolder else { return nil }
@@ -145,7 +145,7 @@ struct DatabaseDialog: View {
             }
         }
         .sheet(isPresented: $newDatabase) {
-            NewDatabaseSheet(collations: model.collations, schemas: model.schemas) { value in
+            NewDatabaseSheet(collations: model.collations, nameExists: { model.schema(named: $0) != nil }) { value in
                 destination = value
             }
             .tint(accent)
@@ -816,7 +816,7 @@ private struct NewDatabaseSheet: View {
     @State private var collation = "-"
     @FocusState private var nameFocused: Bool
     let collations: [String: [String]]
-    let schemas: [DatabaseSchema]
+    let nameExists: (String) -> Bool
     let select: (DatabaseDestination) -> Void
 
     private var collationsForEncoding: [String] {
@@ -828,7 +828,7 @@ private struct NewDatabaseSheet: View {
         !name.isEmpty && name.count <= 64 && name == name.trimmingCharacters(in: .whitespacesAndNewlines)
             && !name.contains(where: { "./\\".contains($0) || $0.isNewline })
             && DatabaseSchema(name: name, encoding: "", collation: "").canRestore
-            && !schemas.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            && !nameExists(name)
     }
 
     var body: some View {

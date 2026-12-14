@@ -40,7 +40,10 @@ sub extend_path {
 
 if ($kind eq 'php') {
     my ($upload, $gmp, $imagick, $hook) = @options;
-    my ($global, $site) = split /(?=^[ \t]*\[(?:PATH|HOST)[ \t]*=)/mi, $text, 2;
+    my ($global, $site) = ($text, '');
+    if ($text =~ /^[ \t]*\[(?:PATH|HOST)[ \t]*=/mi) {
+        ($global, $site) = (substr($text, 0, $-[0]), substr($text, $-[0]));
+    }
     if ($upload eq 'yes') {
         set_ini(\$global, 'file_uploads', 'On');
         set_ini(\$global, 'upload_max_filesize', '2G');

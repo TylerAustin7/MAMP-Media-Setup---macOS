@@ -51,8 +51,9 @@ final class BackupModel {
                                           encoding: schema.encoding, collation: schema.collation, entries: [])
                     let section = try PortableBackup.prepareItem(in: work.staging, item: item)
                     let dump = section.appendingPathComponent("database.sql")
-                    await database.perform(.export(.schema(schema.name, connection), dump))
-                    guard !database.didFail else { throw BackupError(database.output) }
+                    guard await database.perform(.export(.schema(schema.name, connection), dump)) else {
+                        throw BackupError(database.busy ? "Another database operation is running." : database.output)
+                    }
                     let entry = try await Task.detached(priority: .utility) {
                         try PortableBackup.fileEntry(dump, path: ["database.sql"])
                     }.value
@@ -69,11 +70,9 @@ final class BackupModel {
         }
     }
 
-    func open(_ directory: URL) async {
-        guard !busy else { return }
+    func open(_ directory: URL) async -> Bool {
+        guard !busy else { return false }
         clearFeedback()
-        manifest = nil
-        backupDirectory = nil
         await perform("Reading backup…") {
             let info = try await Task.detached(priority: .utility) {
                 let scoped = directory.startAccessingSecurityScopedResource()
@@ -84,6 +83,7 @@ final class BackupModel {
             backupDirectory = directory
             message = "Opened a backup with \(info.items.count) items."
         }
+        return !didFail
     }
 
     func restoreFiles(_ item: BackupItem, to parent: URL, name: String, replace: Bool) async {
@@ -110,6 +110,7 @@ final class BackupModel {
 
     func restorePHP(_ item: BackupItem, edition: Edition, version: String) async {
         guard !busy, let folder = backupDirectory, item.kind == .php else { return }
+        clearFeedback()
         await perform("Checking and restoring PHP settings…") {
             let result = try await Task.detached(priority: .userInitiated) {
                 let stage = try Self.stage(item, from: folder)
@@ -123,10 +124,12 @@ final class BackupModel {
     }
 
     func restoreDatabase(_ item: BackupItem, name: String, replace: Bool, useDefaults: Bool) async {
-        guard !busy, let folder = backupDirectory, item.kind == .database, database.connected else { return }
+        guard !busy, let folder = backupDirectory, item.kind == .database,
+              let connection = database.transferConnection else { return }
+        clearFeedback()
         await perform("Checking and restoring \(name)…") {
             guard !name.isEmpty else { throw BackupError("Enter the destination database name.") }
-            let existing = database.schemas.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            let existing = database.schema(named: name)
             if let existing, (!replace || !existing.canRestore) {
                 throw BackupError("Choose a new database name or explicitly enable replacement for an existing user database.")
             }
@@ -140,10 +143,13 @@ final class BackupModel {
                 ?? DatabaseDestination(name: name, encoding: defaults.0, collation: defaults.1)
             let stage = try await Task.detached(priority: .userInitiated) { try Self.stage(item, from: folder) }.value
             defer { try? FileManager.default.removeItem(at: stage) }
-            guard database.connected else { throw BackupError("The destination connection changed. Reconnect and retry.") }
+            guard database.transferConnection == connection else {
+                throw BackupError("The destination connection changed. Reconnect and retry.")
+            }
             let dump = stage.appendingPathComponent("database.sql")
-            await database.perform(.restore(target, .file(dump), sync: false))
-            guard !database.didFail else { throw BackupError(database.output) }
+            guard await database.perform(.restore(target, .stagedSQL(dump), sync: false)) else {
+                throw BackupError(database.busy ? "Another database operation is running." : database.output)
+            }
             message = "Restored \(target.name). The previous state is available under Database → Revert Restore."
         }
     }
@@ -196,7 +202,7 @@ final class BackupModel {
     private nonisolated static let instructions = """
         # Restore this MAMP backup
 
-        Keep the whole backup folder, including its MAMP-Backup.json manifest. If you moved it through iCloud Drive, wait for the full folder to download. Use exFAT for a USB drive shared by Mac and Windows. This folder can contain application secrets and database data. Keep it private. Site links within the selected folder are stored as ordinary files or directories.
+        Keep the whole backup folder together, including MAMP-Backup.json and the File Index folder. If you moved it through iCloud Drive, wait for the full folder to download. Use exFAT for a USB drive shared by Mac and Windows. This folder can contain application secrets and database data. Keep it private. Site links within the selected folder are stored as ordinary files or directories.
 
         ## Mac with MAMP Media Setup
 

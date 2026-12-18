@@ -417,11 +417,13 @@ import_scoped "$scratch" "$hint" "$dump" "$scratch_user" "$work/stage.cnf" ||
 # Compare object names and types across both passes. SQL can behave differently
 # in the staging schema and the selected database even when both clients exit 0.
 object_inventory() {
-    local schema="CONVERT(UNHEX('$(hex "$1")') USING utf8mb4)"
-    query "SELECT TABLE_TYPE, HEX(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=$schema
-        UNION ALL SELECT ROUTINE_TYPE, HEX(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=$schema
-        UNION ALL SELECT 'TRIGGER', HEX(TRIGGER_NAME) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=$schema
-        UNION ALL SELECT 'EVENT', HEX(EVENT_NAME) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=$schema
+    # Use the spelling returned by SCHEMATA. A collation comparison can also
+    # include objects from another database whose name differs by an accent.
+    local schema="UNHEX('$(hex "$1")')"
+    query "SELECT TABLE_TYPE, HEX(TABLE_NAME) FROM information_schema.TABLES WHERE BINARY TABLE_SCHEMA=$schema
+        UNION ALL SELECT ROUTINE_TYPE, HEX(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE BINARY ROUTINE_SCHEMA=$schema
+        UNION ALL SELECT 'TRIGGER', HEX(TRIGGER_NAME) FROM information_schema.TRIGGERS WHERE BINARY TRIGGER_SCHEMA=$schema
+        UNION ALL SELECT 'EVENT', HEX(EVENT_NAME) FROM information_schema.EVENTS WHERE BINARY EVENT_SCHEMA=$schema
         ORDER BY 1, 2"
 }
 object_inventory "$scratch" > "$work/staged-objects" ||
@@ -454,7 +456,7 @@ fi
 confirmed="$(schema_info "$target")" ||
     fail "The SQL import completed, but MySQL could not confirm the destination. Reconnect to check it. Your saved restore point is available."
 [[ -n "$confirmed" ]] || recover_operation "$target" "$snapshot_folder"
-object_inventory "$target" > "$work/loaded-objects" ||
+object_inventory "${confirmed%%$'\t'*}" > "$work/loaded-objects" ||
     fail "Could not confirm the imported objects. Check the destination before retrying. Your saved restore point is available."
 if ! /usr/bin/cmp -s "$work/staged-objects" "$work/loaded-objects"; then
     say "The restored objects differ from the staging check."

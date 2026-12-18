@@ -21,7 +21,7 @@ args=(--no-defaults "--basedir=$base" "--datadir=$root/db" "--log-error=$root/er
 "$base/bin/mysqld" "${args[@]}" --initialize-insecure || { cat "$root/error.log"; exit 1; }
 "$base/bin/mysqld" "${args[@]}" --skip-networking --loose-mysqlx=OFF --socket="$socket" --pid-file="$root/server.pid" &
 pid=$!
-sql() { "$base/bin/mysql" --no-defaults --protocol=SOCKET --socket="$socket" -uroot -BN -e "$1"; }
+sql() { "$base/bin/mysql" --no-defaults --default-character-set=utf8mb4 --protocol=SOCKET --socket="$socket" -uroot -BN -e "$1"; }
 for ((i=0;i<100;i++)); do
     if sql 'SELECT 1' >/dev/null 2>&1; then break; fi
     sleep .2
@@ -32,6 +32,15 @@ sql 'CREATE DATABASE src; CREATE TABLE src.t(id int); INSERT INTO src.t VALUES(4
 sql 'USE src; CREATE VIEW visible AS SELECT id FROM t; CREATE TRIGGER bump BEFORE INSERT ON t FOR EACH ROW SET NEW.id=NEW.id+1;'
 run catalog > "$root/catalog"
 grep -q "$uuid" "$root/catalog"
+for edition in mamp pro; do
+    if bash Sources/MAMPMediaSetup/Resources/database.sh catalog "$edition" socket "$socket" root auto \
+        <<< "" > "$root/wrong-edition" 2>&1; then exit 1; fi
+    grep -Eq 'Choose the matching edition|7.0 or later is required' "$root/wrong-edition"
+done
+if run restore dest - - schema src sync replace 00000000-0000-0000-0000-000000000000 > "$root/stale" 2>&1; then exit 1; fi
+grep -q 'server changed' "$root/stale"
+[[ "$(sql 'SELECT id FROM dest.original')" == 7 ]]
+sql 'CREATE DATABASE dést; CREATE TABLE dést.unrelated(id int); INSERT INTO dést.unrelated VALUES(21)'
 touch "$root/export.sql"
 run export src "$uuid" "$root/export.sql"
 gzip "$root/export.sql"
@@ -48,6 +57,7 @@ if [[ "$(sql 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators')" == 1
     expected=99
 fi
 run restore dest - - file "$root/export.sql.gz" restore replace "$uuid"
+[[ "$(sql 'SELECT id FROM dést.unrelated')" == 21 ]]
 [[ "$(sql 'SELECT id FROM dest.visible')" == 42 ]]
 sql 'INSERT INTO dest.t VALUES (99)'
 [[ "$(sql 'SELECT MAX(id) FROM dest.visible')" == "$expected" ]]

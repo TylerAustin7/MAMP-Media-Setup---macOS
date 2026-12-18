@@ -197,7 +197,11 @@ final class DatabaseModel {
     var socket = "/Applications/MAMP/tmp/mysql/mysql.sock"
     var tcpPort = String(DatabaseEdition.mamp.port)
     var username = "root"
-    var password = ""
+    var password = "" {
+        didSet {
+            if !password.utf8.elementsEqual(oldValue.utf8) { clearConnection() }
+        }
+    }
     var client = DatabaseClient.auto
 
     private(set) var server: DatabaseServer?
@@ -209,6 +213,7 @@ final class DatabaseModel {
     private(set) var busy = false
     private(set) var didFail = false
     private var catalogConnection: [String]?
+    private var connectionRevision = 0
     private(set) var scheduledTime: Date?
     @ObservationIgnored private var scheduledTask: Task<Void, Never>?
 
@@ -254,6 +259,7 @@ final class DatabaseModel {
     }
 
     func clearConnection() {
+        connectionRevision &+= 1
         server = nil
         catalogConnection = nil
         schemas = []
@@ -459,11 +465,15 @@ final class DatabaseModel {
     }
 
     private func queryCatalog(with arguments: [String]) async throws {
+        let revision = connectionRevision
         var result: [String] = []
         let code = try await SetupProcess.runScript(
             "database", ["catalog"] + arguments, input: credentialInput()
         ) { result.append($0) }
         guard code == 0 else { throw SetupProcess.Failure.command(result.joined(separator: "\n")) }
+        guard revision == connectionRevision, arguments == connectionArguments else {
+            throw SetupProcess.Failure.command("The MySQL connection changed. Connect again to refresh the database list.")
+        }
         var current: DatabaseServer?
         var loaded: [DatabaseSchema] = []
         var encodings: [String: [String]] = [:]

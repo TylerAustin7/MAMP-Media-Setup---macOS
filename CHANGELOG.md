@@ -2,6 +2,10 @@
 
 ## Unreleased · 2026-12-18
 
+- Keep ZIP backups outside selected source folders, including destinations reached through a symbolic link.
+- Follow changed PHP defaults on refresh when the previous default was selected. Recheck MAMP PRO templates during PHP restore to protect unsaved edits and reject linked template folders.
+- Clear a previously unlocked password on a failed retry, discard stale MySQL catalog results, and verify restored objects using the exact database name.
+- Test repeated MAMP PRO setup in a disposable home directory and check that database operations reject mismatched editions and changed servers.
 - Check MAMP and MAMP PRO installations and PHP defaults separately. Preserve site-specific Apache and nginx upload limits and check for unsaved PRO templates before applying changes.
 - Create ZIP backups and verify file sizes and checksums before publishing. Open older backups and clear stale restore selections when an archive fails validation.
 - Optionally include an encrypted database login with a MySQL dump. The passphrase protects the login only. SQL and site files remain readable in the ZIP.

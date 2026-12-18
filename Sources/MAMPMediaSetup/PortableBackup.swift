@@ -552,9 +552,13 @@ enum PortableBackup {
                                                 attributes: [.posixPermissions: 0o700])
     }
 
-    private static func contains(_ child: URL, in root: URL) -> Bool {
-        let path = child.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-        let parent = root.resolvingSymlinksInPath().standardizedFileURL.pathComponents
-        return path.starts(with: parent)
+    static func contains(_ child: URL, in root: URL) -> Bool {
+        let path = child.resolvingSymlinksInPath().standardizedFileURL
+        let parent = root.resolvingSymlinksInPath().standardizedFileURL
+        if path.pathComponents.starts(with: parent.pathComponents) { return true }
+        // Existing directories may have alternate spellings on case-insensitive volumes.
+        var relationship: FileManager.URLRelationship = .other
+        try? FileManager.default.getRelationship(&relationship, ofDirectoryAt: parent, toItemAt: path)
+        return relationship == .contains || relationship == .same
     }
 }

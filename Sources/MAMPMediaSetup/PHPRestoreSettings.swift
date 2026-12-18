@@ -32,15 +32,28 @@ enum PHPRestoreSettings {
         if edition == .mamp { return (standard, standard) }
         let target = proTemplates.appendingPathComponent("php\(version).ini.temp")
         let fallback = conf.appendingPathComponent("php.ini.temp")
-        let unsaved = proTemplates.deletingLastPathComponent()
-            .appendingPathComponent("templates-unsaved/\(target.lastPathComponent)")
-        guard !FileManager.default.fileExists(atPath: unsaved.path) else {
-            throw BackupError("Save the open PHP template in MAMP PRO, then try again.")
-        }
+        try checkTemplate(target)
         return (FileManager.default.fileExists(atPath: target.path) ? target : fallback, target)
     }
 
+    private static func checkTemplate(_ target: URL) throws {
+        guard target.lastPathComponent.hasSuffix(".ini.temp") else { return }
+        let templates = target.deletingLastPathComponent()
+        let data = templates.deletingLastPathComponent()
+        let manager = FileManager.default
+        for folder in [data, templates] {
+            if (try? manager.destinationOfSymbolicLink(atPath: folder.path)) != nil {
+                throw BackupError("MAMP PRO template folders must be real directories.")
+            }
+        }
+        let unsaved = data.appendingPathComponent("templates-unsaved").appendingPathComponent(target.lastPathComponent)
+        guard !manager.fileExists(atPath: unsaved.path) else {
+            throw BackupError("Save the open PHP template in MAMP PRO, then try again.")
+        }
+    }
+
     static func restore(from ini: URL, to paths: (source: URL, target: URL)) throws -> (Int, URL) {
+        try checkTemplate(paths.target)
         let settings = values(in: try read(ini))
         guard !settings.isEmpty else { throw BackupError("This PHP file contains no supported portable settings.") }
         let baseline = try read(paths.source)
@@ -81,6 +94,7 @@ enum PHPRestoreSettings {
         let mode = (try manager.attributesOfItem(atPath: paths.source.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
         try Data(updated.utf8).write(to: stage, options: .withoutOverwriting)
         try manager.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: stage.path)
+        try checkTemplate(target)
         guard Data(try read(paths.source).utf8) == original,
               paths.source == target || !manager.fileExists(atPath: target.path) else {
             throw BackupError("The PHP settings changed during restore. Save your open settings and try again.")

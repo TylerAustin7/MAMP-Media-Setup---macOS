@@ -102,49 +102,55 @@ final class SetupModel {
         defer { isBusy = false }
         do {
             let lines = try await capture(["list"])
-            var choices: [Edition] = []
-            var found: [String] = []
-            var detected: [Edition: String] = [:]
-            var defaults: [Edition: String] = [:]
-            for line in lines.split(separator: "\n") {
-                let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
-                if fields.count == 3, fields[0] == "installation",
-                   let installation = Edition(rawValue: String(fields[1])) {
-                    detected[installation] = String(fields[2])
-                    continue
-                }
-                guard fields.count == 2 else { continue }
-                switch fields[0] {
-                case "edition":
-                    if let choice = Edition(rawValue: String(fields[1])) { choices.append(choice) }
-                case "php": found.append(String(fields[1]))
-                case "active": defaults[.mamp] = String(fields[1])
-                case "pro-active": defaults[.pro] = String(fields[1])
-                default: break
-                }
-            }
-            installedEditions = choices
-            installationVersions = detected
-            didScanInstallations = true
-            versions = found.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-            defaultsByEdition = defaults.filter { choices.contains($0.key) && found.contains($0.value) }
-            if !editionChoices.contains(edition), let fallback = editionChoices.first {
-                edition = fallback
-            }
-            if !versions.contains(version) {
-                version = defaultsByEdition[edition] ?? defaultsByEdition[.mamp]
-                    ?? defaultsByEdition[.pro] ?? versions.first ?? ""
-            }
-            outcome = versions.isEmpty || choices.isEmpty ? .failure : .neutral
-            if choices.isEmpty {
-                status = "Install MAMP or MAMP PRO 7.0 or later."
-            } else if versions.isEmpty {
-                status = "Install a PHP version in MAMP or MAMP PRO."
-            } else {
-                status = "Choose an edition and PHP version."
-            }
+            updateInstallations(from: lines)
         } catch {
             fail(error)
+        }
+    }
+
+    func updateInstallations(from lines: String) {
+        let previousDefault = defaultsByEdition[edition]
+        let followedDefault = previousDefault != nil && previousDefault == version
+        var choices: [Edition] = []
+        var found: [String] = []
+        var detected: [Edition: String] = [:]
+        var defaults: [Edition: String] = [:]
+        for line in lines.split(separator: "\n") {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+            if fields.count == 3, fields[0] == "installation",
+               let installation = Edition(rawValue: String(fields[1])) {
+                detected[installation] = String(fields[2])
+                continue
+            }
+            guard fields.count == 2 else { continue }
+            switch fields[0] {
+            case "edition":
+                if let choice = Edition(rawValue: String(fields[1])) { choices.append(choice) }
+            case "php": found.append(String(fields[1]))
+            case "active": defaults[.mamp] = String(fields[1])
+            case "pro-active": defaults[.pro] = String(fields[1])
+            default: break
+            }
+        }
+        installedEditions = choices
+        installationVersions = detected
+        didScanInstallations = true
+        versions = found.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
+        defaultsByEdition = defaults.filter { choices.contains($0.key) && found.contains($0.value) }
+        if !editionChoices.contains(edition), let fallback = editionChoices.first {
+            edition = fallback
+        }
+        if followedDefault || !versions.contains(version) {
+            version = defaultsByEdition[edition] ?? defaultsByEdition[.mamp]
+                ?? defaultsByEdition[.pro] ?? versions.first ?? ""
+        }
+        outcome = versions.isEmpty || choices.isEmpty ? .failure : .neutral
+        if choices.isEmpty {
+            status = "Install MAMP or MAMP PRO 7.0 or later."
+        } else if versions.isEmpty {
+            status = "Install a PHP version in MAMP or MAMP PRO."
+        } else {
+            status = "Choose an edition and PHP version."
         }
     }
 

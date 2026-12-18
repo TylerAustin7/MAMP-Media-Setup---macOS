@@ -120,6 +120,42 @@ func localHTTPSRoundTrip(server: SSLWebServer) throws {
     }
 }
 
+@Test @MainActor func refreshFollowsEditionDefaultAndPreservesOtherSelections() {
+    let model = SetupModel()
+    let scan = "edition\tmamp\nedition\tpro\nphp\t8.2.1\nphp\t8.3.1\nphp\t8.4.1\nactive\t8.2.1\n"
+    model.updateInstallations(from: scan + "pro-active\t8.3.1")
+    model.edition = .pro
+    #expect(model.version == "8.3.1")
+    model.updateInstallations(from: scan + "pro-active\t8.4.1")
+    #expect(model.version == "8.4.1")
+    model.version = "8.2.1"
+    model.updateInstallations(from: scan + "pro-active\t8.3.1")
+    #expect(model.version == "8.2.1")
+}
+
+@Test func proRestoreRejectsOpenTemplatesAndLinkedParents() throws {
+    try withFolder { root in
+        let files = FileManager.default
+        let source = root.appendingPathComponent("php.ini.temp")
+        try Data("memory_limit = 128M\n".utf8).write(to: source)
+        let data = root.appendingPathComponent("PRO")
+        let target = data.appendingPathComponent("templates/php8.3.1.ini.temp")
+        let unsaved = data.appendingPathComponent("templates-unsaved/php8.3.1.ini.temp")
+        try files.createDirectory(at: unsaved.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: unsaved)
+        #expect(throws: BackupError.self) {
+            try PHPRestoreSettings.restore(from: source, to: (source, target))
+        }
+        let link = root.appendingPathComponent("alias")
+        try files.createSymbolicLink(at: link, withDestinationURL: data)
+        try files.removeItem(at: unsaved)
+        #expect(throws: BackupError.self) {
+            try PHPRestoreSettings.restore(from: source, to: (source, link.appendingPathComponent("templates/php8.3.1.ini.temp")))
+        }
+        #expect(!files.fileExists(atPath: target.deletingLastPathComponent().path))
+    }
+}
+
 @Test func newPROTemplateDoesNotReplaceAnotherEditorsChanges() throws {
     try withFolder { folder in
         let incoming = folder.appendingPathComponent("backup.ini")
@@ -184,6 +220,14 @@ func localHTTPSRoundTrip(server: SSLWebServer) throws {
     let zip = root.appendingPathComponent("portable.zip")
     let model = BackupModel()
     let input = BackupInput(kind: .site, name: "Example", source: site)
+    let alias = root.appendingPathComponent("alias")
+    try files.createSymbolicLink(at: alias, withDestinationURL: site)
+    for parent in [site, alias.appendingPathComponent("empty")] {
+        let unsafe = parent.appendingPathComponent("private.zip")
+        await model.backup(to: unsafe, files: [input], databases: [])
+        #expect(model.didFail)
+        #expect(!files.fileExists(atPath: unsafe.path))
+    }
     await model.backup(to: zip, files: [input], databases: [])
     try #require(!model.didFail, "\(model.message)")
     #expect(model.revealedItem == zip)
@@ -278,6 +322,9 @@ func localHTTPSRoundTrip(server: SSLWebServer) throws {
     #expect(model.database.username == login.username)
     #expect(model.database.password == login.password)
     #expect(!model.database.connected)
+    await model.unlockLogin(saved, passphrase: "incorrect on retry")
+    #expect(model.didFail)
+    #expect(model.database.password.isEmpty)
     let swapped = BackupItem(id: UUID(), kind: .database, name: db.name, encoding: nil, collation: nil,
                              entries: db.entries, login: encrypted)
     #expect(throws: BackupError.self) { try BackupLogin.unlock(swapped, passphrase: phrase) }

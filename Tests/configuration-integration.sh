@@ -1,5 +1,5 @@
 #!/bin/bash
-# Transform copies only. No server startup or writes to the installed templates.
+# Transform copies and apply PRO uploads only in a disposable home directory.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 resources=Sources/MAMPMediaSetup/Resources
@@ -28,6 +28,23 @@ while IFS=$'\t' read -r type version; do
     grep -qx 'extension=gmp.so' "$work/first"
     echo "Verified PHP $version"
 done < "$work/versions"
+version="$(awk -F '\t' '$1=="php" {print $2; exit}' "$work/versions")"
+home="$work/home"
+data="$home/Library/Application Support/appsolute/MAMP PRO"
+mkdir -p "$data/templates-unsaved"
+touch "$data/templates-unsaved/httpd.conf.temp"
+apply_pro() { HOME="$home" bash "$resources/setup.sh" apply pro "$version" uploads; }
+if apply_pro > "$work/blocked" 2>&1; then exit 1; fi
+grep -q 'Save the open MAMP PRO template' "$work/blocked"
+[[ ! -e "$data/templates" ]]
+rm "$data/templates-unsaved/httpd.conf.temp"
+apply_pro > "$work/applied"
+grep -q '^upload_max_filesize = 2G' "$data/templates/php$version.ini.temp"
+grep -q '^LimitRequestBody 2214592512' "$data/templates/httpd.conf.temp"
+grep -q 'client_max_body_size 2112m;' "$data/templates/nginx.conf.temp"
+apply_pro > "$work/repeated"
+grep -q 'already in place' "$work/repeated"
+echo 'Verified MAMP PRO upload setup in a temporary home'
 transform apache "$mamp/conf/apache/httpd.conf" yes /opt/homebrew/bin
 "$mamp/Library/bin/httpd" -t -f "$work/first"
 transform apache "$pro/httpd.conf" yes ""

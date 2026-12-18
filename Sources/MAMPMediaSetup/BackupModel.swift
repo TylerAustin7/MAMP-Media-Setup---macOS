@@ -80,7 +80,11 @@ final class BackupModel {
             let scoped = destination.startAccessingSecurityScopedResource()
             defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
             let work = try await Task.detached(priority: .userInitiated) {
-                try PortableBackup.begin(in: FileManager.default.temporaryDirectory, sourceRoots: files.map(\.source))
+                let parent = destination.deletingLastPathComponent()
+                for input in files where PortableBackup.contains(parent, in: input.source) {
+                    throw BackupError("Save the ZIP outside the site or folder you’re backing up.")
+                }
+                return try PortableBackup.begin(in: FileManager.default.temporaryDirectory, sourceRoots: files.map(\.source))
             }.value
             defer { try? FileManager.default.removeItem(at: work.staging) }
             var items: [BackupItem] = []
@@ -168,7 +172,7 @@ final class BackupModel {
                     if folderScope { folder.stopAccessingSecurityScopedResource() }
                     if parentScope { parent.stopAccessingSecurityScopedResource() }
                 }
-                guard !folder.resolvingSymlinksInPath().pathComponents.starts(with: target.resolvingSymlinksInPath().pathComponents) else {
+                guard !PortableBackup.contains(folder, in: target) else {
                     throw BackupError("Choose a restore destination that does not contain the backup.")
                 }
                 return try BackupArchive.withContents(of: folder, item: item) { source in
@@ -200,11 +204,12 @@ final class BackupModel {
     func unlockLogin(_ item: BackupItem, passphrase: String) async {
         guard !busy, item.login != nil, manifest?.items.contains(item) == true else { return }
         clearFeedback()
+        database.clearConnection()
+        database.password = ""
         await perform(String(localized: "Unlocking saved MySQL login…")) {
             let login = try await Task.detached(priority: .userInitiated) {
                 try BackupLogin.unlock(item, passphrase: passphrase)
             }.value
-            database.clearConnection()
             database.username = login.username
             database.password = login.password
             message = String(localized: "Login filled. Check the destination server before connecting.")

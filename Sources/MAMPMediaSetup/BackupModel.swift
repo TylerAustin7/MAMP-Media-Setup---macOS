@@ -1,5 +1,55 @@
 import AppKit
 import Observation
+import UniformTypeIdentifiers
+
+enum CloudBackupFolder {
+    static var drive: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    }
+
+    static func prepare(in root: URL) throws -> URL {
+        let files = FileManager.default
+        guard let values = try? root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              values.isDirectory == true, values.isSymbolicLink != true else {
+            throw BackupError("iCloud Drive is unavailable. Enable it in System Settings or choose another location.")
+        }
+        let folder = root.appendingPathComponent("MAMP Media Setup", isDirectory: true)
+        do {
+            // Never create a local imitation of the iCloud Drive root.
+            try files.createDirectory(at: folder, withIntermediateDirectories: false,
+                                      attributes: [.posixPermissions: 0o700])
+        } catch CocoaError.fileWriteFileExists {
+            // Reuse the folder only after checking its type below.
+        }
+        let details = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isWritableKey])
+        guard details.isDirectory == true, details.isSymbolicLink != true, details.isWritable == true else {
+            throw BackupError("MAMP Media Setup in iCloud Drive must be a writable folder, not a file or link.")
+        }
+        return folder
+    }
+
+    @MainActor
+    static func installIcon(on folder: URL, badge: NSImage) async -> Bool {
+        // Finder stores custom folder icons in a hidden Icon file ending with a carriage return.
+        let iconFile = folder.appendingPathComponent("Icon\r")
+        let exists = await Task.detached(priority: .utility) {
+            FileManager.default.fileExists(atPath: iconFile.path)
+        }.value
+        if exists { return true }
+        let base = NSWorkspace.shared.icon(for: .folder)
+        let image = NSImage(size: NSSize(width: 512, height: 512), flipped: false) { bounds in
+            base.draw(in: bounds)
+            badge.draw(in: NSRect(x: 138, y: 86, width: 236, height: 236))
+            return true
+        }
+        guard let data = image.tiffRepresentation else { return false }
+        return await Task.detached(priority: .utility) {
+            guard let icon = NSImage(data: data) else { return false }
+            return NSWorkspace.shared.setIcon(icon, forFile: folder.path, options: [])
+        }.value
+    }
+}
 
 struct BackupInput: Identifiable, Sendable {
     let id = UUID()
@@ -11,7 +61,7 @@ struct BackupInput: Identifiable, Sendable {
 @MainActor
 @Observable
 final class BackupModel {
-    let database = DatabaseModel()
+    let database = DatabaseModel(notifyOperations: false)
     private(set) var working = false
     private(set) var message = ""
     private(set) var didFail = false
@@ -22,14 +72,15 @@ final class BackupModel {
 
     var busy: Bool { working || database.busy }
 
-    func backup(to parent: URL, files: [BackupInput], databases: [DatabaseSchema]) async {
+    func backup(to destination: URL, files: [BackupInput], databases: [DatabaseSchema],
+                loginPassphrase: String? = nil) async {
         guard !busy else { return }
         clearFeedback()
-        await perform("Creating backup…") {
-            let parentScoped = parent.startAccessingSecurityScopedResource()
-            defer { if parentScoped { parent.stopAccessingSecurityScopedResource() } }
+        await perform("Creating backup…", notice: .backups) {
+            let scoped = destination.startAccessingSecurityScopedResource()
+            defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
             let work = try await Task.detached(priority: .userInitiated) {
-                try PortableBackup.begin(in: parent, sourceRoots: files.map(\.source))
+                try PortableBackup.begin(in: FileManager.default.temporaryDirectory, sourceRoots: files.map(\.source))
             }.value
             defer { try? FileManager.default.removeItem(at: work.staging) }
             var items: [BackupItem] = []
@@ -45,6 +96,7 @@ final class BackupModel {
                 guard let connection = database.transferConnection else {
                     throw BackupError("Connect to MySQL before backing up databases.")
                 }
+                let credentials = BackupLogin(username: database.username, password: database.password)
                 for schema in databases {
                     message = "Exporting \(schema.name)…"
                     let item = BackupItem(id: UUID(), kind: .database, name: schema.name,
@@ -57,27 +109,44 @@ final class BackupModel {
                     let entry = try await Task.detached(priority: .utility) {
                         try PortableBackup.fileEntry(dump, path: ["database.sql"])
                     }.value
+                    let login = try await Task.detached(priority: .utility) { () throws -> BackupLogin.Envelope? in
+                        guard let loginPassphrase else { return nil }
+                        guard let digest = entry.sha256 else {
+                            throw BackupError(String(localized: "The SQL dump is missing its checksum."))
+                        }
+                        return try credentials.seal(passphrase: loginPassphrase, id: item.id, name: item.name, digest: digest)
+                    }.value
                     items.append(BackupItem(id: item.id, kind: item.kind, name: item.name,
-                                            encoding: item.encoding, collation: item.collation, entries: [entry]))
+                                            encoding: item.encoding, collation: item.collation, entries: [entry], login: login))
                 }
             }
             let captured = items
-            let completed = try await Task.detached(priority: .utility) {
-                try PortableBackup.finish(work, items: captured, instructions: Self.instructions)
+            message = "Compressing and verifying the ZIP archive…"
+            try await Task.detached(priority: .utility) {
+                let folder = try PortableBackup.finish(work, items: captured, instructions: Self.instructions)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                try BackupArchive.publish(folder, to: destination)
             }.value
-            revealedItem = completed
-            message = "Saved \(captured.count) backup items to \(completed.lastPathComponent)."
+            revealedItem = destination
+            message = "Saved \(captured.count) backup items to \(destination.lastPathComponent)."
         }
+    }
+
+    func closeBackup() {
+        guard !busy else { return }
+        manifest = nil
+        backupDirectory = nil
+        clearFeedback()
     }
 
     func open(_ directory: URL) async -> Bool {
         guard !busy else { return false }
-        clearFeedback()
+        closeBackup()
         await perform("Reading backup…") {
             let info = try await Task.detached(priority: .utility) {
                 let scoped = directory.startAccessingSecurityScopedResource()
                 defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
-                return try PortableBackup.read(at: directory)
+                return try BackupArchive.read(directory)
             }.value
             manifest = info
             backupDirectory = directory
@@ -89,7 +158,7 @@ final class BackupModel {
     func restoreFiles(_ item: BackupItem, to parent: URL, name: String, replace: Bool) async {
         guard !busy, let folder = backupDirectory, item.kind == .site || item.kind == .extra else { return }
         clearFeedback()
-        await perform("Checking and restoring \(item.name)…") {
+        await perform("Checking and restoring \(item.name)…", notice: .restores) {
             try PortableBackup.validateComponent(name)
             let target = parent.appendingPathComponent(name, isDirectory: true)
             let previous = try await Task.detached(priority: .userInitiated) {
@@ -99,7 +168,12 @@ final class BackupModel {
                     if folderScope { folder.stopAccessingSecurityScopedResource() }
                     if parentScope { parent.stopAccessingSecurityScopedResource() }
                 }
-                return try PortableBackup.restore(item, from: folder, to: target, replaceExisting: replace)
+                guard !folder.resolvingSymlinksInPath().pathComponents.starts(with: target.resolvingSymlinksInPath().pathComponents) else {
+                    throw BackupError("Choose a restore destination that does not contain the backup.")
+                }
+                return try BackupArchive.withContents(of: folder, item: item) { source in
+                    try PortableBackup.restore(item, from: source, to: target, replaceExisting: replace)
+                }
             }.value
             revealedItem = target
             restoredSite = item.kind == .site ? target : nil
@@ -111,7 +185,7 @@ final class BackupModel {
     func restorePHP(_ item: BackupItem, edition: Edition, version: String) async {
         guard !busy, let folder = backupDirectory, item.kind == .php else { return }
         clearFeedback()
-        await perform("Checking and restoring PHP settings…") {
+        await perform("Checking and restoring PHP settings…", notice: .restores) {
             let result = try await Task.detached(priority: .userInitiated) {
                 let stage = try Self.stage(item, from: folder)
                 defer { try? FileManager.default.removeItem(at: stage) }
@@ -123,11 +197,25 @@ final class BackupModel {
         }
     }
 
+    func unlockLogin(_ item: BackupItem, passphrase: String) async {
+        guard !busy, item.login != nil, manifest?.items.contains(item) == true else { return }
+        clearFeedback()
+        await perform(String(localized: "Unlocking saved MySQL login…")) {
+            let login = try await Task.detached(priority: .userInitiated) {
+                try BackupLogin.unlock(item, passphrase: passphrase)
+            }.value
+            database.clearConnection()
+            database.username = login.username
+            database.password = login.password
+            message = String(localized: "Login filled. Check the destination server before connecting.")
+        }
+    }
+
     func restoreDatabase(_ item: BackupItem, name: String, replace: Bool, useDefaults: Bool) async {
         guard !busy, let folder = backupDirectory, item.kind == .database,
               let connection = database.transferConnection else { return }
         clearFeedback()
-        await perform("Checking and restoring \(name)…") {
+        await perform("Checking and restoring \(name)…", notice: .restores) {
             guard !name.isEmpty else { throw BackupError("Enter the destination database name.") }
             let existing = database.schema(named: name)
             if let existing, (!replace || !existing.canRestore) {
@@ -171,11 +259,14 @@ final class BackupModel {
         restoredSite = nil
     }
 
-    private func perform(_ progress: String, _ block: () async throws -> Void) async {
+    private func perform(_ progress: String, notice: ActivityNotice? = nil, _ block: () async throws -> Void) async {
         working = true
         didFail = false
         message = progress
-        defer { working = false }
+        defer {
+            working = false
+            notice?.finished(notice == .backups ? "Backup" : "Restore", failed: didFail)
+        }
         do { try await block() }
         catch {
             didFail = true
@@ -191,7 +282,9 @@ final class BackupModel {
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         do {
-            try PortableBackup.materialize(item, from: folder, into: stage)
+            try BackupArchive.withContents(of: folder, item: item) { source in
+                try PortableBackup.materialize(item, from: source, into: stage)
+            }
             return stage
         } catch {
             try? FileManager.default.removeItem(at: stage)
@@ -206,9 +299,13 @@ final class BackupModel {
 
         ## Mac with MAMP Media Setup
 
-        Open Backup → Backup & Restore, then Restore. Open this folder and select an item. Restore sites to a document root, connect to the destination MySQL server for database items, and select the destination PHP edition and version for PHP items. The app verifies the selected files before restoring them.
+        Open Backup → Backup & Restore, then Restore. Open the ZIP archive and select an item. If it is already extracted, use Open Legacy Folder. Restore sites to a document root, connect to the destination MySQL server for database items, and select the destination PHP edition and version for PHP items. The app verifies the selected files before restoring them.
+
+        If you included a MySQL login, select its database and choose Unlock Login with your backup password. This fills the connection fields without creating or modifying any MySQL users. Only the saved login is encrypted.
 
         ## Windows or another computer
+
+        Extract the ZIP before following these steps.
 
         - Sites: Copy the contents of the matching folder under Sites into the destination site’s document root. Set that folder in MAMP or create a site in MAMP PRO and assign its document root.
         - Databases: Use the dump named database.sql under Databases. This is a single-database mysqldump which declares its original database name. Check the name and use a fresh target or save a separate backup before importing into an existing database. Import the trusted dump with MAMP’s phpMyAdmin or MySQL client. Use a compatible MySQL release and collation. Existing DEFINER accounts may need to be recreated or adapted on the destination.

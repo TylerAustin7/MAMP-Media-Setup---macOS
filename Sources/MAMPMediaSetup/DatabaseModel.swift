@@ -185,6 +185,12 @@ enum DatabaseAction: Identifiable {
 @MainActor
 @Observable
 final class DatabaseModel {
+    private let notifyOperations: Bool
+
+    init(notifyOperations: Bool = true) {
+        self.notifyOperations = notifyOperations
+    }
+
     private(set) var availableEditions: [DatabaseEdition] = []
     var edition: DatabaseEdition = .mamp
     var transport: DatabaseTransport = .socket
@@ -296,6 +302,9 @@ final class DatabaseModel {
             guard !self.busy, !action.needsDestinationConnection || self.transferConnection == destination else {
                 self.didFail = true
                 self.status = "Scheduled sync skipped because the connection changed or another operation is running."
+                if self.notifyOperations {
+                    ActivityNotice.restores.post("Scheduled sync skipped", body: "Review the connection and schedule in MAMP Media Setup.")
+                }
                 return
             }
             await self.perform(action)
@@ -313,6 +322,12 @@ final class DatabaseModel {
     func perform(_ action: DatabaseAction) async -> Bool {
         let destination = transferConnection
         guard !busy else { return false }
+        defer {
+            if notifyOperations {
+                let notice: ActivityNotice = action.needsDestinationConnection ? .restores : .backups
+                notice.finished(action.verb, failed: didFail)
+            }
+        }
         guard !action.needsDestinationConnection || destination != nil else {
             didFail = true
             status = "Connect to MySQL before running this operation."

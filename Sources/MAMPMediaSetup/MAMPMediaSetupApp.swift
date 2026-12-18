@@ -7,7 +7,9 @@ import SwiftUI
 @main
 struct MAMPMediaSetupApp: App {
     @NSApplicationDelegateAdaptor(AppTerminationDelegate.self) private var termination
-    @StateObject private var updater = AppUpdater()
+    @State private var updater = AppUpdater()
+    @AppStorage("appearance") private var appearance = AppAppearance.system
+    @AppStorage("startupEdition") private var startupEdition = Edition.both
     @State private var model = SetupModel()
     @State private var database = DatabaseModel()
     @State private var homebrew = HomebrewModel()
@@ -26,11 +28,22 @@ struct MAMPMediaSetupApp: App {
                 .task { await homebrew.detectInstallation() }
                 .task {
                     termination.operationInProgress = { operationInProgress }
+                    if !model.didScanInstallations { model.edition = startupEdition }
                     await model.discoverIfNeeded()
+                }
+                .onChange(of: appearance, initial: true) { _, value in
+                    NSApp.appearance = value.nativeAppearance
                 }
                 .frame(minWidth: 720, minHeight: 600)
                 .focusedSceneValue(\.setupWindowFocused, true)
                 .toolbar {
+                    ToolbarItem {
+                        Button { sheet = .settings } label: {
+                            Label("Settings", systemImage: "gearshape")
+                        }
+                        .help("Settings (⌘,)")
+                        .disabled(sheet != nil)
+                    }
                     ToolbarItem {
                         Button(action: openBackup) { Label("Backup & Restore", systemImage: "externaldrive.badge.timemachine") }
                             .disabled(!canOpenBackup)
@@ -50,6 +63,9 @@ struct MAMPMediaSetupApp: App {
                 }
                 .sheet(item: $sheet, onDismiss: { showingDatabaseHelp = false }) { route in
                     switch route {
+                    case .settings:
+                        SettingsSheet(updater: updater, operationInProgress: operationInProgress)
+                            .onAppear { updater.start() }
                     case .help:
                         helpSheet
                     case .homebrew:
@@ -60,7 +76,7 @@ struct MAMPMediaSetupApp: App {
                         FriendlyURLSheet(model: friendlyURLs, editions: model.installedEditions)
                     case .backup:
                         BackupSheet(model: backup, editions: model.installedEditions,
-                                    phpVersions: model.versions, activePHP: model.activeVersion)
+                                    phpVersions: model.versions, defaultsByEdition: model.defaultsByEdition)
                     case let .database(mode):
                         DatabaseDialog(model: database, mode: mode)
                             .sheet(isPresented: $showingDatabaseHelp) { helpSheet }
@@ -70,6 +86,8 @@ struct MAMPMediaSetupApp: App {
         .defaultSize(width: 850, height: 700)
         .commands {
             SetupMenuCommands(
+                canOpenSettings: sheet == nil,
+                openSettings: { sheet = .settings },
                 canOpenDatabase: canOpenDatabase,
                 canCheckForUpdates: updater.canCheck && !operationInProgress,
                 checkForUpdates: updater.checkForUpdates,
@@ -146,6 +164,7 @@ struct MAMPMediaSetupApp: App {
 }
 
 private enum SetupSheet: Identifiable {
+    case settings
     case database(DatabaseSheet)
     case help
     case homebrew
@@ -155,6 +174,7 @@ private enum SetupSheet: Identifiable {
 
     var id: String {
         switch self {
+        case .settings: "settings"
         case let .database(mode): "database-" + mode.rawValue
         case .help: "help"
         case .homebrew: "homebrew"
@@ -184,6 +204,8 @@ private struct SetupMenuCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.setupWindowFocused) private var setupWindowFocused
     @Environment(\.openURL) private var openURL
+    let canOpenSettings: Bool
+    let openSettings: () -> Void
     let canOpenDatabase: Bool
     let canCheckForUpdates: Bool
     let checkForUpdates: () -> Void
@@ -199,6 +221,14 @@ private struct SetupMenuCommands: Commands {
     let openHelp: (HelpTopic) -> Void
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                showSetupWindowIfNeeded()
+                openSettings()
+            }
+            .keyboardShortcut(",", modifiers: .command)
+            .disabled(!canOpenSettings)
+        }
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…", action: checkForUpdates)
                 .disabled(!canCheckForUpdates)
@@ -270,7 +300,11 @@ struct SetupView: View {
     let showRequirements: () -> Void
     let showHomebrew: () -> Void
     let startUpdater: () -> Void
+    #if SWIFT_PACKAGE
     private let accent = Color(red: 0.13, green: 0.61, blue: 0.58)
+    #else
+    private let accent = Color(.mediaAccent)
+    #endif
 
     var body: some View {
         ScrollView {
@@ -362,11 +396,17 @@ struct SetupView: View {
             Picker("PHP version", selection: $model.version) {
                 if model.versions.isEmpty { Text("No versions found").tag("") }
                 ForEach(model.versions, id: \.self) { version in
-                    Text(version == model.activeVersion ? "\(version) · MAMP default" : version)
+                    Text(model.versionLabel(version))
                         .tag(version)
                 }
             }
             .pickerStyle(.menu)
+            if model.edition == .both, Set(model.defaultsByEdition.values).count > 1 {
+                Text("The defaults differ. Both applies only to PHP \(model.version). Run setup again for the other version if needed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !model.version.isEmpty {
                 HStack(alignment: .center, spacing: 8) {
                     Text(model.phpPath)

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · 2026-12-18
+
+- Check MAMP and MAMP PRO installations and PHP defaults separately. Preserve site-specific Apache and nginx upload limits and check for unsaved PRO templates before applying changes.
+- Create ZIP backups and verify file sizes and checksums before publishing. Open older backups and clear stale restore selections when an archive fails validation.
+- Optionally include an encrypted database login with a MySQL dump. The passphrase protects the login only. SQL and site files remain readable in the ZIP.
+- Add iCloud Drive backup support, appearance and update settings, notification preferences, US English localization, and an asset catalog.
+- Update Sparkle and ZIPFoundation integration, harden configuration locking, and add integration tests for server settings, archives, and MySQL transfers.
+
 ## 1.12 · 2026-12-14
 
 - Split large portable backup indexes into smaller files so multiple sites can share one backup. Restores still open earlier backup formats.

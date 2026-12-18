@@ -23,7 +23,9 @@ for bundle in "$app" "$app/Contents/PlugIns/MAMP Local HTTPS.appex"; do
         exit 1
     fi
     executable="$(/usr/bin/plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")"
-    if [[ "$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/$executable")" != arm64 ]]; then
+    # Enhanced Security can add a pointer-authenticated slice to the extension.
+    architectures="$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/$executable")"
+    if [[ "$architectures" != arm64 && "$architectures" != "arm64 arm64e" && "$architectures" != "arm64e arm64" ]]; then
         printf '%s\n' "The release requires an Apple silicon-only executable in $bundle." >&2
         exit 1
     fi
@@ -51,6 +53,13 @@ trap '/bin/rm -rf "$staging"' EXIT
     --download-url-prefix "$repository/releases/download/v$version/" \
     --link "$repository/releases" --embed-release-notes "$staging"
 /usr/bin/xmllint --noout "$staging/appcast.xml"
+feed_id="$(/usr/bin/xmllint --xpath \
+    'string(/rss/channel/*[local-name()="bundleIdentifier" and namespace-uri()="http://www.andymatuschak.org/xml-namespaces/sparkle"])' \
+    "$staging/appcast.xml")"
+if [[ "$feed_id" != "$identifier" ]]; then
+    printf '%s\n' 'Generate the signed feed with Sparkle 2.11.0 or later and verify its bundle identifier.' >&2
+    exit 1
+fi
 hardware="$(/usr/bin/xmllint --xpath \
     'string(/rss/channel/item/*[local-name()="hardwareRequirements" and namespace-uri()="http://www.andymatuschak.org/xml-namespaces/sparkle"])' \
     "$staging/appcast.xml")"

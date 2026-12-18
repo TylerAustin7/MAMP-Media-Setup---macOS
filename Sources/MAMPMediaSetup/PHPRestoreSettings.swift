@@ -85,7 +85,9 @@ enum PHPRestoreSettings {
               paths.source == target || !manager.fileExists(atPath: target.path) else {
             throw BackupError("The PHP settings changed during restore. Save your open settings and try again.")
         }
-        guard rename(stage.path, target.path) == 0 else {
+        // A new PRO template may have been saved since the last existence check.
+        let flags = paths.source == target ? UInt32(0) : UInt32(RENAME_EXCL)
+        guard renamex_np(stage.path, target.path, flags) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         return (settings.count, backup)

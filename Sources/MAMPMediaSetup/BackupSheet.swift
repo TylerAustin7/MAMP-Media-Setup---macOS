@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BackupSheet: View {
     private enum Page: String, CaseIterable, Identifiable {
@@ -8,33 +9,19 @@ struct BackupSheet: View {
         var id: Self { self }
     }
 
-    private enum Location: String, CaseIterable, Identifiable {
-        case local = "Mac Folder"
-        case cloud = "iCloud Drive"
-        case usb = "USB or External Drive"
-
-        var id: Self { self }
-        var start: URL? {
-            switch self {
-            case .local: FileManager.default.homeDirectoryForCurrentUser
-            case .cloud: FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-            case .usb: URL(fileURLWithPath: "/Volumes", isDirectory: true)
-            }
-        }
-    }
-
     @Environment(\.dismiss) private var dismiss
     let model: BackupModel
     let editions: [Edition]
     let phpVersions: [String]
-    let activePHP: String
+    let defaultsByEdition: [Edition: String]
 
     @State private var page = Page.backup
-    @State private var location = Location.local
+    @State private var location = BackupLocation(
+        rawValue: UserDefaults.standard.string(forKey: "backupLocation") ?? ""
+    ) ?? .local
     @State private var files: [BackupInput] = []
     @State private var selectedSchemas: Set<String> = []
-    @State private var backupParent: URL?
+    @State private var cloudFolder: URL?
     @State private var restoreParent: URL?
     @State private var selectedItem: UUID?
     @State private var destinationName = ""
@@ -45,6 +32,15 @@ struct BackupSheet: View {
     @State private var useDefaults = false
     @State private var confirmRestore = false
     @State private var pickerError: String?
+    @State private var includeLogin = false
+    @State private var loginPassphrase = ""
+    @State private var confirmation = ""
+    @State private var unlockPassphrase = ""
+
+    private var savingLogin: Bool { includeLogin && !selectedSchemas.isEmpty }
+    private var validLoginPassword: Bool {
+        loginPassphrase.count >= 12 && loginPassphrase == confirmation && loginPassphrase != model.database.password
+    }
 
     private var currentItem: BackupItem? { model.manifest?.items.first { $0.id == selectedItem } }
     private var userSchemas: [DatabaseSchema] { model.database.schemas.filter(\.canRestore) }
@@ -85,10 +81,10 @@ struct BackupSheet: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 if page == .backup {
-                    Button("Create Backup", action: startBackup)
+                    Button("Save ZIP…", action: startBackup)
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
-                        .disabled(backupParent == nil || (files.isEmpty && selectedSchemas.isEmpty))
+                        .disabled((files.isEmpty && selectedSchemas.isEmpty) || (savingLogin && !validLoginPassword))
                 } else {
                     Button("Restore Selected Item") { confirmRestore = true }
                         .keyboardShortcut(.defaultAction)
@@ -104,11 +100,50 @@ struct BackupSheet: View {
         .onAppear {
             model.database.configureInstallations(editions)
             phpEdition = editions.first ?? .mamp
-            phpVersion = activePHP.isEmpty ? (phpVersions.first ?? "") : activePHP
+            phpVersion = defaultsByEdition[phpEdition] ?? phpVersions.first ?? ""
             selectRestoreItem(model.manifest?.items.first?.id)
         }
-        .onChange(of: page) { _, _ in resetFeedback() }
-        .onChange(of: location) { _, _ in backupParent = nil; pickerError = nil }
+        .onDisappear {
+            model.database.password = ""
+            model.database.clearConnection()
+        }
+        .onChange(of: selectedSchemas) { _, names in
+            if names.isEmpty { includeLogin = false }
+        }
+        .onChange(of: includeLogin) { _, enabled in
+            if !enabled { loginPassphrase = ""; confirmation = "" }
+        }
+        .onChange(of: phpEdition) { _, edition in
+            phpVersion = defaultsByEdition[edition] ?? phpVersions.first ?? ""
+        }
+        .onChange(of: page) { _, _ in
+            unlockPassphrase = ""
+            includeLogin = false
+            resetFeedback()
+        }
+        .onChange(of: location) { _, _ in
+            cloudFolder = nil
+            restoreParent = nil
+            selectRestoreItem(nil)
+            model.closeBackup()
+            pickerError = nil
+        }
+        .task(id: location) {
+            guard location == .cloud else { return }
+            do {
+                let folder = try await Task.detached(priority: .userInitiated) {
+                    try CloudBackupFolder.prepare(in: CloudBackupFolder.drive)
+                }.value
+                guard !Task.isCancelled, location == .cloud else { return }
+                cloudFolder = folder
+                let installed = await CloudBackupFolder.installIcon(on: folder, badge: NSApp.applicationIconImage)
+                if !installed, !Task.isCancelled, location == .cloud {
+                    pickerError = "The iCloud folder is available, but Finder could not save its custom icon."
+                }
+            } catch {
+                if !Task.isCancelled { pickerError = error.localizedDescription }
+            }
+        }
         .confirmationDialog("Restore \(currentItem?.name ?? "selected item")?",
                             isPresented: $confirmRestore, titleVisibility: .visible) {
             Button(replace ? "Restore and Replace" : "Restore", role: replace ? .destructive : nil) { startRestore() }
@@ -121,13 +156,7 @@ struct BackupSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             section("Backup Destination", symbol: "externaldrive") {
                 storagePicker
-                HStack {
-                    Button("Choose Folder…") {
-                        pick(at: location.start) { backupParent = $0.first }
-                    }
-                    directoryLabel(backupParent)
-                }
-                Text("Backups can contain application secrets and database data. Choose storage you control.")
+                Text("Save one ZIP file containing your selected items. Archives are not encrypted and may contain passwords or other private data.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             section("Sites and Configuration", symbol: "folder") {
@@ -170,6 +199,7 @@ struct BackupSheet: View {
                             Button("Clear Selection") { selectedSchemas = [] }
                                 .disabled(selectedSchemas.isEmpty)
                         }
+                        if !selectedSchemas.isEmpty { loginOptions }
                         ForEach(userSchemas) { schema in
                             Toggle(schema.name, isOn: Binding(get: {
                                 selectedSchemas.contains(schema.name)
@@ -184,22 +214,32 @@ struct BackupSheet: View {
         }
     }
 
+    private var loginOptions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Include encrypted MySQL username and password", isOn: $includeLogin)
+            if includeLogin {
+                Text("This saves the connected account (\(model.database.username)) for each selected database. It may have access to other databases. SQL dumps and files remain unencrypted.")
+                    .font(.caption)
+                HStack {
+                    SecureField("Backup password", text: $loginPassphrase)
+                    SecureField("Confirm backup password", text: $confirmation)
+                }
+                if !validLoginPassword {
+                    Text("Enter the same password twice. Use at least 12 characters and a different password from MySQL.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     private var restorePage: some View {
         VStack(alignment: .leading, spacing: 18) {
             section("Open Backup", symbol: "externaldrive") {
                 storagePicker
                 HStack {
-                    Button("Choose Backup Folder…") {
-                        pick(at: location.start) { choices in
-                            guard let folder = choices.first else { return }
-                            Task {
-                                if await model.open(folder) {
-                                    restoreParent = nil
-                                    selectRestoreItem(model.manifest?.items.first?.id)
-                                }
-                            }
-                        }
-                    }
+                    Button("Open ZIP…") { openBackup(legacy: false) }
+                    Button("Open Legacy Folder…") { openBackup(legacy: true) }
                     directoryLabel(model.backupDirectory)
                 }
                 if let manifest = model.manifest {
@@ -232,6 +272,20 @@ struct BackupSheet: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     case .database:
+                        if item.login != nil {
+                            HStack {
+                                SecureField("Backup password", text: $unlockPassphrase)
+                                Button("Unlock Login") {
+                                    let passphrase = unlockPassphrase
+                                    unlockPassphrase = ""
+                                    pickerError = nil
+                                    Task { await model.unlockLogin(item, passphrase: passphrase) }
+                                }
+                                .disabled(unlockPassphrase.isEmpty)
+                            }
+                            Text("Unlock the saved MySQL login or enter a different account below.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         connection
                         TextField("Destination Database", text: $destinationName)
                         Toggle("Replace an existing user database with this name", isOn: $replace)
@@ -313,13 +367,22 @@ struct BackupSheet: View {
         }
     }
 
+    @ViewBuilder
     private var storagePicker: some View {
         Picker("Location", selection: $location) {
-            ForEach(Location.allCases) { Text($0.rawValue).tag($0) }
+            ForEach(BackupLocation.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .accessibilityLabel("Storage location")
+        if let cloudFolder {
+            Button {
+                NSWorkspace.shared.open(cloudFolder)
+            } label: {
+                Label("Open MAMP Media Setup in iCloud Drive", systemImage: "icloud")
+            }
+            .buttonStyle(.link)
+        }
     }
 
     private func directoryLabel(_ folder: URL?) -> some View {
@@ -372,6 +435,11 @@ struct BackupSheet: View {
     }
 
     private func selectRestoreItem(_ itemID: UUID?) {
+        if currentItem?.login != nil, selectedItem != itemID {
+            model.database.password = ""
+            model.database.clearConnection()
+        }
+        unlockPassphrase = ""
         selectedItem = itemID
         destinationName = model.manifest?.items.first { $0.id == itemID }?.name ?? ""
         replace = false
@@ -379,11 +447,40 @@ struct BackupSheet: View {
         siteHost = ""
     }
 
-    private func startBackup() {
-        guard let parent = backupParent else { return }
+    private func openBackup(legacy: Bool) {
         pickerError = nil
+        let panel = NSOpenPanel()
+        panel.directoryURL = cloudFolder ?? location.start
+        panel.canChooseFiles = !legacy
+        panel.canChooseDirectories = legacy
+        if !legacy { panel.allowedContentTypes = [.zip] }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        restoreParent = nil
+        selectRestoreItem(nil)
+        Task {
+            if await model.open(url) { selectRestoreItem(model.manifest?.items.first?.id) }
+        }
+    }
+
+    private func startBackup() {
+        pickerError = nil
+        let panel = NSSavePanel()
+        panel.directoryURL = cloudFolder ?? location.start
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        let stamp = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
+        panel.nameFieldStringValue = "MAMP Backup \(stamp)-\(UUID().uuidString.prefix(6)).zip"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard !FileManager.default.fileExists(atPath: url.path) else {
+            pickerError = "Choose a new filename to preserve your existing backup."
+            return
+        }
         let schemas = userSchemas.filter { selectedSchemas.contains($0.name) }
-        Task { await model.backup(to: parent, files: files, databases: schemas) }
+        let passphrase = savingLogin ? loginPassphrase : nil
+        Task {
+            await model.backup(to: url, files: files, databases: schemas, loginPassphrase: passphrase)
+            if !model.didFail { includeLogin = false }
+        }
     }
 
     private var canRestore: Bool {

@@ -300,12 +300,13 @@ struct SSLService: Sendable {
     private func withConfigurationLock<T>(_ action: () throws -> T) throws -> T {
         try prepareStorage()
         let lock = storage.appendingPathComponent(".configuration.lock")
-        let descriptor = open(lock.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        let descriptor = open(lock.path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(descriptor) }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             throw Failure("Another SSL Manager configuration change is in progress.")
         }
+        defer { _ = flock(descriptor, LOCK_UN) }
         return try action()
     }
 

@@ -59,14 +59,26 @@ enum Capability: String, CaseIterable, Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class SetupModel {
-    var edition: Edition = .both
+    var edition: Edition = .both {
+        didSet {
+            guard edition != oldValue, edition != .both else { return }
+            if let preferred = defaultsByEdition[edition] { version = preferred }
+        }
+    }
     var version = ""
     var selected = Set(Capability.allCases)
     private(set) var installedEditions: [Edition] = []
     private(set) var installationVersions: [Edition: String] = [:]
     private(set) var didScanInstallations = false
     private(set) var versions: [String] = []
-    private(set) var activeVersion = ""
+    private(set) var defaultsByEdition: [Edition: String] = [:]
+
+    func versionLabel(_ value: String) -> String {
+        let matches = installedEditions.filter { defaultsByEdition[$0] == value }
+        guard !matches.isEmpty else { return value }
+        let name = matches.count == 2 ? "Both" : matches[0].title
+        return "\(value) · \(name) default"
+    }
     private(set) var output = ""
     private(set) var status = "Finding installed PHP versions…"
     private(set) var outcome: Outcome = .neutral
@@ -93,7 +105,7 @@ final class SetupModel {
             var choices: [Edition] = []
             var found: [String] = []
             var detected: [Edition: String] = [:]
-            var active = ""
+            var defaults: [Edition: String] = [:]
             for line in lines.split(separator: "\n") {
                 let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
                 if fields.count == 3, fields[0] == "installation",
@@ -106,7 +118,8 @@ final class SetupModel {
                 case "edition":
                     if let choice = Edition(rawValue: String(fields[1])) { choices.append(choice) }
                 case "php": found.append(String(fields[1]))
-                case "active": active = String(fields[1])
+                case "active": defaults[.mamp] = String(fields[1])
+                case "pro-active": defaults[.pro] = String(fields[1])
                 default: break
                 }
             }
@@ -114,12 +127,13 @@ final class SetupModel {
             installationVersions = detected
             didScanInstallations = true
             versions = found.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
-            activeVersion = active
+            defaultsByEdition = defaults.filter { choices.contains($0.key) && found.contains($0.value) }
             if !editionChoices.contains(edition), let fallback = editionChoices.first {
                 edition = fallback
             }
             if !versions.contains(version) {
-                version = versions.contains(active) ? active : versions.first ?? ""
+                version = defaultsByEdition[edition] ?? defaultsByEdition[.mamp]
+                    ?? defaultsByEdition[.pro] ?? versions.first ?? ""
             }
             outcome = versions.isEmpty || choices.isEmpty ? .failure : .neutral
             if choices.isEmpty {

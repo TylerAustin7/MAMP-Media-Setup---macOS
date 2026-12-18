@@ -1,0 +1,734 @@
+{
+  "sourceLanguage" : "en-US",
+  "strings" : {
+    "%@ · %@" : {
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Action" : {
+
+    },
+    "Add Option…" : {
+
+    },
+    "Add Other Files or Folders…" : {
+
+    },
+    "Add PHP Settings" : {
+
+    },
+    "Add Site" : {
+
+    },
+    "Add Site Folders…" : {
+
+    },
+    "Allow MAMP Media Setup in System Settings → Notifications to receive alerts." : {
+
+    },
+    "Apache Installation" : {
+
+    },
+    "Appearance" : {
+
+    },
+    "Applies portable values such as PHP memory, upload and execution limits. The original php.ini remains available in the backup for reference." : {
+
+    },
+    "Apply selected changes" : {
+
+    },
+    "Assign the restored folder as the site’s document root in MAMP or MAMP PRO." : {
+
+    },
+    "Automatically check for updates" : {
+
+    },
+    "Automatically download and install updates" : {
+
+    },
+    "Backup" : {
+
+    },
+    "Backup & Restore" : {
+
+    },
+    "Backup & Restore…" : {
+
+    },
+    "Backup Item" : {
+
+    },
+    "Backup password" : {
+
+    },
+    "Browser Extensions" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel Download" : {
+
+    },
+    "Cancel Scheduled Sync" : {
+
+    },
+    "Change SQL File…" : {
+
+    },
+    "Changes to apply" : {
+
+    },
+    "Check Again" : {
+
+    },
+    "Check for Homebrew Updates…" : {
+
+    },
+    "Check for Updates…" : {
+
+    },
+    "Check frequency" : {
+
+    },
+    "Check Now…" : {
+
+    },
+    "Choose Destination Parent…" : {
+
+    },
+    "Choose Document Root" : {
+
+    },
+    "Choose Existing Site…" : {
+
+    },
+    "Choose Output File…" : {
+
+    },
+    "Choose Output Folder…" : {
+
+    },
+    "Choose SQL File…" : {
+
+    },
+    "Choose SQL Folder…" : {
+
+    },
+    "Choose XenForo Folder…" : {
+
+    },
+    "Choose…" : {
+
+    },
+    "Clear new database" : {
+
+    },
+    "Clear search" : {
+
+    },
+    "Clear Selection" : {
+
+    },
+    "Client" : {
+
+    },
+    "Client Default" : {
+
+    },
+    "Collation" : {
+
+    },
+    "Compatible MAMP installation required" : {
+
+    },
+    "Configuration" : {
+
+    },
+    "Configure Apache" : {
+
+    },
+    "Configure PHP extensions, video tools, and large uploads after a MAMP update." : {
+
+    },
+    "Confirm backup password" : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connection" : {
+
+    },
+    "Connection Details…" : {
+
+    },
+    "Copy APNs Device Token" : {
+
+    },
+    "Copy HTTPS URL" : {
+
+    },
+    "Copy PHP CLI path" : {
+
+    },
+    "Could Not Open Location" : {
+
+    },
+    "Custom" : {
+
+    },
+    "Daily" : {
+
+    },
+    "Database" : {
+
+    },
+    "Default backup location" : {
+
+    },
+    "Default for Encoding" : {
+
+    },
+    "Destination Database" : {
+
+    },
+    "Detected on this Mac" : {
+
+    },
+    "Developer Website" : {
+
+    },
+    "Document Root" : {
+
+    },
+    "Done" : {
+
+    },
+    "Download Installer…" : {
+
+    },
+    "Edition" : {
+
+    },
+    "Edition at launch" : {
+
+    },
+    "Enable push notifications" : {
+
+    },
+    "Encoding" : {
+
+    },
+    "Enter the same password twice. Use at least 12 characters and a different password from MySQL." : {
+
+    },
+    "Every 30 days" : {
+
+    },
+    "From" : {
+
+    },
+    "General" : {
+
+    },
+    "GitHub Source" : {
+
+    },
+    "Help topic" : {
+
+    },
+    "Homebrew" : {
+
+    },
+    "Homebrew can install missing FFmpeg tools and Autoconf for GMP builds." : {
+
+    },
+    "Homebrew Installation Guide" : {
+
+    },
+    "Homebrew not detected" : {
+
+    },
+    "Homebrew Updates" : {
+
+    },
+    "Host Name" : {
+
+    },
+    "How To…" : {
+
+    },
+    "http://localhost:8888/forums/" : {
+
+    },
+    "HTTPS Port" : {
+
+    },
+    "If your preferred edition is unavailable, the app selects an installed edition. The backup location applies the next time you open Backup & Restore." : {
+
+    },
+    "In XenForo Admin CP, open Setup → Options → Search engine optimization (SEO) and enable Use full friendly URLs after confirming that Apache can serve a friendly URL." : {
+
+    },
+    "Include encrypted MySQL username and password" : {
+
+    },
+    "Inspect configuration" : {
+
+    },
+    "Install Homebrew…" : {
+
+    },
+    "Install MAMP or MAMP PRO %@ or later to use the setup and database tools." : {
+
+    },
+    "Installation" : {
+
+    },
+    "Installed" : {
+
+    },
+    "Installed version" : {
+
+    },
+    "Keep MAMP Media Setup and MySQL open. The schedule and connection credentials stay in memory." : {
+
+    },
+    "Last checked %@" : {
+
+    },
+    "Latest" : {
+
+    },
+    "Latin-1" : {
+
+    },
+    "Load Site Names" : {
+
+    },
+    "Location" : {
+
+    },
+    "Login filled. Check the destination server before connecting." : {
+
+    },
+    "MAMP edition" : {
+
+    },
+    "MAMP Media Setup" : {
+
+    },
+    "MAMP Media Setup Help…" : {
+
+    },
+    "MAMP PRO Sites" : {
+
+    },
+    "Manual update checks are available after the current operation finishes." : {
+
+    },
+    "Maximum client packet" : {
+
+    },
+    "mysite.test" : {
+
+    },
+    "MySQL %@" : {
+
+    },
+    "MySQL client" : {
+
+    },
+    "MySQL Connection" : {
+
+    },
+    "MySQL connections" : {
+
+    },
+    "MySQL utf8 (utf8mb3)" : {
+
+    },
+    "Name" : {
+
+    },
+    "New Database" : {
+
+    },
+    "New Database…" : {
+
+    },
+    "New Site Name" : {
+
+    },
+    "No previous check" : {
+
+    },
+    "No versions found" : {
+
+    },
+    "Notifications" : {
+
+    },
+    "notifications.backups" : {
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backups and SQL exports"
+          }
+        }
+      }
+    },
+    "notifications.restores" : {
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restores, syncs, and reverts"
+          }
+        }
+      }
+    },
+    "notifications.updates" : {
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software updates"
+          }
+        }
+      }
+    },
+    "OK" : {
+
+    },
+    "Open HTTPS" : {
+
+    },
+    "Open Installer" : {
+
+    },
+    "Open Legacy Folder…" : {
+
+    },
+    "Open MAMP" : {
+
+    },
+    "Open MAMP Media Setup in iCloud Drive" : {
+
+    },
+    "Open MAMP PRO" : {
+
+    },
+    "Open Safari Extension Settings" : {
+
+    },
+    "Open Sync Database…" : {
+
+    },
+    "Open XenForo SEO Options" : {
+
+    },
+    "Open ZIP…" : {
+
+    },
+    "Operation" : {
+
+    },
+    "Password" : {
+
+    },
+    "PHP" : {
+
+    },
+    "PHP version" : {
+
+    },
+    "Port" : {
+
+    },
+    "Protocol" : {
+
+    },
+    "Refresh Databases" : {
+
+    },
+    "Refresh installations" : {
+
+    },
+    "Refresh Installations" : {
+
+    },
+    "Refresh Site List" : {
+
+    },
+    "Registered with Apple" : {
+
+    },
+    "Registering with Apple…" : {
+
+    },
+    "Remote alerts require a push provider. Local alerts below work independently while the app is running." : {
+
+    },
+    "Remove %@" : {
+
+    },
+    "Remove HTTPS configured by SSL Manager?" : {
+
+    },
+    "Remove Managed HTTPS" : {
+
+    },
+    "Remove Managed HTTPS…" : {
+
+    },
+    "Replace an existing folder with this name" : {
+
+    },
+    "Replace an existing user database with this name" : {
+
+    },
+    "Restart and Verify HTTPS" : {
+
+    },
+    "Restart Web Server" : {
+
+    },
+    "Restore" : {
+
+    },
+    "Restore %@?" : {
+
+    },
+    "Restore and Replace" : {
+
+    },
+    "Restore Database…" : {
+
+    },
+    "Restore Selected Item" : {
+
+    },
+    "Restored Folder Name" : {
+
+    },
+    "Retry Registration" : {
+
+    },
+    "Revert Restore…" : {
+
+    },
+    "Review Revert…" : {
+
+    },
+    "Run sync at" : {
+
+    },
+    "Save one ZIP file containing your selected items. Archives are not encrypted and may contain passwords or other private data." : {
+
+    },
+    "Save ZIP…" : {
+
+    },
+    "Schedule Sync" : {
+
+    },
+    "Schedule…" : {
+
+    },
+    "Scheduled Sync…" : {
+
+    },
+    "Select a .sql or .sql.gz file." : {
+
+    },
+    "Select All User Databases" : {
+
+    },
+    "Server Default" : {
+
+    },
+    "Settings" : {
+
+    },
+    "Settings (⌘,)" : {
+
+    },
+    "Settings…" : {
+
+    },
+    "Show .htaccess" : {
+
+    },
+    "Show Backups" : {
+
+    },
+    "Show Certificate Files" : {
+
+    },
+    "Show Config Backup" : {
+
+    },
+    "Show Edge Extension Folder" : {
+
+    },
+    "Show in Finder" : {
+
+    },
+    "Site URL (optional)" : {
+
+    },
+    "Skip for this import" : {
+
+    },
+    "Socket Path" : {
+
+    },
+    "Software Updates" : {
+
+    },
+    "SQL Dump" : {
+
+    },
+    "SQL input encoding" : {
+
+    },
+    "SSL" : {
+
+    },
+    "SSL Manager" : {
+
+    },
+    "SSL Manager…" : {
+
+    },
+    "Start Restore…" : {
+
+    },
+    "Storage location" : {
+
+    },
+    "Sync Database…" : {
+
+    },
+    "Sync Now" : {
+
+    },
+    "System Requirements…" : {
+
+    },
+    "Target" : {
+
+    },
+    "TCP Port" : {
+
+    },
+    "The app validates the change and saves a backup of the current web server configuration." : {
+
+    },
+    "The backup password is incorrect or the saved login was modified." : {
+
+    },
+    "The database is created when you confirm the restore or sync." : {
+
+    },
+    "The defaults differ. Both applies only to PHP %@. Run setup again for the other version if needed." : {
+
+    },
+    "The SQL dump is missing its checksum." : {
+
+    },
+    "The sync will run once while MAMP Media Setup stays open." : {
+
+    },
+    "This backup has no supported database login." : {
+
+    },
+    "This saves the connected account (%@) for each selected database. It may have access to other databases. SQL dumps and files remain unencrypted." : {
+
+    },
+    "To" : {
+
+    },
+    "Trust for all Mac users" : {
+
+    },
+    "Tyler Austin website" : {
+
+    },
+    "Unable to generate a secure salt." : {
+
+    },
+    "Unable to protect the database login." : {
+
+    },
+    "Unix socket" : {
+
+    },
+    "Unlock Login" : {
+
+    },
+    "Unlock the saved MySQL login or enter a different account below." : {
+
+    },
+    "Unlocking saved MySQL login…" : {
+
+    },
+    "Update checks are unavailable in this build." : {
+
+    },
+    "Use at least 12 characters and a different password from your MySQL login." : {
+
+    },
+    "Use destination server defaults for new databases" : {
+
+    },
+    "Username" : {
+
+    },
+    "UTF-8 (utf8mb4)" : {
+
+    },
+    "Web Server" : {
+
+    },
+    "Web Server to Restart" : {
+
+    },
+    "Weekly" : {
+
+    },
+    "Working…" : {
+
+    },
+    "XenForo Apache and Nginx Guide" : {
+
+    },
+    "XenForo Friendly URLs" : {
+
+    },
+    "XenForo Friendly URLs…" : {
+
+    }
+  },
+  "version" : "1.0"
+}

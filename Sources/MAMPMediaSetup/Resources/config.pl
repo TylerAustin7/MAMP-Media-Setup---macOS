@@ -75,14 +75,15 @@ if ($kind eq 'php') {
         for my $line (@lines) {
             --$depth if $line =~ /^\s*<\//;
             if ($line =~ /^([ \t]*LimitRequestBody[ \t]+)([0-9]+)([ \t]*(?:#.*)?)$/i) {
-                $global = 1 if $depth == 0;
+                next if $depth != 0;
+                $global = 1;
                 $line = $1 . '2214592512' . $3 if $2 > 0 && $2 < 2214592512;
             }
             ++$depth if $line =~ /^\s*<[^\/!#]/;
         }
         $text = join "\n", @lines;
         if (!$global) {
-            $text =~ s/^(ServerRoot[ \t]+[^\n]+)$/$1\n\n# MAMP Media Setup upload body limit\nLimitRequestBody 2214592512/m
+            $text =~ s/^([ \t]*ServerRoot[ \t]+[^\n]+)$/$1\n\n# MAMP Media Setup upload body limit\nLimitRequestBody 2214592512/mi
                 or die "Could not locate the Apache ServerRoot in $source\n";
         }
     }
@@ -112,14 +113,16 @@ if ($kind eq 'php') {
                 $http_depth = $depth + 1;
                 $http_line = $index;
             }
-            if ($line =~ /^([ \t]*client_max_body_size[ \t]+)(\d+)([kKmMgG]?)([ \t]*;[^\n]*)$/) {
+            if (defined($http_depth) && $depth == $http_depth &&
+                $line =~ /^([ \t]*client_max_body_size[ \t]+)(\d+)([kKmMgG]?)([ \t]*;[^\n]*)$/) {
                 my ($start, $size, $unit, $end) = ($1, $2, lc $3, $4);
                 my %scale = ('' => 1, k => 1024, m => 1048576, g => 1073741824);
-                $has_limit = 1 if defined($http_depth) && $depth == $http_depth;
+                $has_limit = 1;
                 $lines[$index] = $start . '2112m' . $end if $size && $size * $scale{$unit} < 2214592512;
             }
             $line =~ s/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\$\{[^}]*\}|#.*//g;
             $depth += ($line =~ tr/{/{/) - ($line =~ tr/}/}/);
+            undef $http_depth if defined($http_depth) && $depth < $http_depth;
         }
         die "Could not locate the nginx http block in $source\n" if !defined $http_line;
         splice @lines, $http_line + 1, 0, '    client_max_body_size 2112m;' unless $has_limit;

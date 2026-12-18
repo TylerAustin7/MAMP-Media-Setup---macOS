@@ -40,9 +40,10 @@ struct BackupItem: Codable, Identifiable, Hashable, Sendable {
     let collation: String?
     let entries: [BackupEntry]
     let rootPermissions: Int?
+    let login: BackupLogin.Envelope?
 
     init(id: UUID, kind: BackupKind, name: String, encoding: String?, collation: String?,
-         entries: [BackupEntry], rootPermissions: Int? = nil) {
+         entries: [BackupEntry], rootPermissions: Int? = nil, login: BackupLogin.Envelope? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -50,6 +51,7 @@ struct BackupItem: Codable, Identifiable, Hashable, Sendable {
         self.collation = collation
         self.entries = entries
         self.rootPermissions = rootPermissions
+        self.login = login
     }
 
     var folderName: String {
@@ -134,6 +136,7 @@ enum PortableBackup {
             let encoding: String?
             let collation: String?
             let entryCount: Int
+            let login: BackupLogin.Envelope?
             let rootPermissions: Int?
 
             init(_ item: BackupItem) {
@@ -143,6 +146,7 @@ enum PortableBackup {
                 encoding = item.encoding
                 collation = item.collation
                 entryCount = item.entries.count
+                login = item.login
                 rootPermissions = item.rootPermissions
             }
         }
@@ -218,7 +222,7 @@ enum PortableBackup {
                     entries.append(contentsOf: chunk)
                 }
                 return BackupItem(id: item.id, kind: item.kind, name: item.name, encoding: item.encoding,
-                                  collation: item.collation, entries: entries, rootPermissions: item.rootPermissions)
+                                  collation: item.collation, entries: entries, rootPermissions: item.rootPermissions, login: item.login)
             }
             manifest = BackupManifest(format: index.format, created: index.created, items: items)
         default:
@@ -444,7 +448,7 @@ enum PortableBackup {
         let children = try FileManager.default.contentsOfDirectory(at: source,
             includingPropertiesForKeys: nil, options: []).sorted { $0.lastPathComponent < $1.lastPathComponent }
         var seen = Set<String>()
-        for child in children where child.lastPathComponent != ".DS_Store" {
+        for child in children where child.lastPathComponent != ".DS_Store" && child.lastPathComponent != "Icon\r" {
             let name = child.lastPathComponent
             try validateComponent(name)
             guard seen.insert(portableKey(name)).inserted else {

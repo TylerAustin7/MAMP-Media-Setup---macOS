@@ -39,10 +39,13 @@ username="$4"
 client_version="$5"
 shift 5
 case "$edition" in mamp|pro|local) ;; *) fail "Choose a local MAMP connection." ;; esac
-case "$client_version" in auto|80) client_version=80 ;; 57) ;; *) fail "Choose a bundled MySQL client." ;; esac
+case "$client_version" in auto|80|57) ;; *) fail "Choose a bundled MySQL client." ;; esac
 client_dir="/Applications/MAMP/Library/bin/mysql$client_version/bin"
-if [[ ! -x "$client_dir/mysql" && "$client_version" == 80 ]]; then
-    client_dir=/Applications/MAMP/Library/bin/mysql57/bin
+if [[ "$client_version" == auto ]]; then
+    client_dir=/Applications/MAMP/Library/bin/mysql80/bin
+    if [[ ! -x "$client_dir/mysql" || ! -x "$client_dir/mysqldump" ]]; then
+        client_dir=/Applications/MAMP/Library/bin/mysql57/bin
+    fi
 fi
 [[ -x "$client_dir/mysql" && -x "$client_dir/mysqldump" ]] || fail "MAMP’s MySQL client and mysqldump tools could not be found."
 [[ -n "$username" && "$username" != *$'\n'* && "$username" != *$'\r'* ]] || fail "Enter a MySQL username."
@@ -314,6 +317,10 @@ recover_operation() {
     [[ "$identity" == "$server_uuid" ]] || fail "The MySQL server changed. Your saved restore point is available."
     say "The operation failed. Attempting to restore the saved destination."
     if import_snapshot "$schema" "$state" "$cs" "$co" "$folder"; then
+        # No objects from the failed import remain. Fall back to locking on cleanup if needed.
+        if [[ -n "$active_user" ]] && query "DROP USER '$active_user'@'$account_host'"; then
+            active_user=""
+        fi
         fail "The operation stopped and the previous destination was restored."
     fi
     fail "Automatic recovery failed. Use Revert Restore with the saved point for $schema after MySQL is available."
@@ -407,6 +414,21 @@ use_scoped_account "$scratch" "mms_stage_$nonce" "$work/stage.cnf"
 import_scoped "$scratch" "$hint" "$dump" "$scratch_user" "$work/stage.cnf" ||
     fail "MySQL could not import this dump. The destination has not been changed."
 [[ -n "$(schema_info "$scratch")" ]] || fail "The dump removed its staging schema. The destination has not been changed."
+# Compare object names and types across both passes. SQL can behave differently
+# in the staging schema and the selected database even when both clients exit 0.
+object_inventory() {
+    local schema="CONVERT(UNHEX('$(hex "$1")') USING utf8mb4)"
+    query "SELECT TABLE_TYPE, HEX(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=$schema
+        UNION ALL SELECT ROUTINE_TYPE, HEX(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=$schema
+        UNION ALL SELECT 'TRIGGER', HEX(TRIGGER_NAME) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=$schema
+        UNION ALL SELECT 'EVENT', HEX(EVENT_NAME) FROM information_schema.EVENTS WHERE EVENT_SCHEMA=$schema
+        ORDER BY 1, 2"
+}
+object_inventory "$scratch" > "$work/staged-objects" ||
+    fail "Could not verify the staged objects. The destination has not been changed."
+if [[ "$expected" == replace && ! -s "$work/staged-objects" ]]; then
+    fail "The import created no tables, views, routines or events. The destination has not been changed."
+fi
 query "DROP DATABASE $(identifier "$scratch")"
 scratch=""
 query "DROP USER '$scratch_user'@'$account_host'"
@@ -432,6 +454,12 @@ fi
 confirmed="$(schema_info "$target")" ||
     fail "The SQL import completed, but MySQL could not confirm the destination. Reconnect to check it. Your saved restore point is available."
 [[ -n "$confirmed" ]] || recover_operation "$target" "$snapshot_folder"
+object_inventory "$target" > "$work/loaded-objects" ||
+    fail "Could not confirm the imported objects. Check the destination before retrying. Your saved restore point is available."
+if ! /usr/bin/cmp -s "$work/staged-objects" "$work/loaded-objects"; then
+    say "The restored objects differ from the staging check."
+    recover_operation "$target" "$snapshot_folder"
+fi
 
 definer="'$active_user@$account_host'"
 objects="$(query "SELECT (SELECT COUNT(*) FROM information_schema.VIEWS WHERE DEFINER=$definer)

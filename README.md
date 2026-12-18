@@ -15,6 +15,8 @@ A macOS utility for preparing MAMP and MAMP PRO PHP installations and working wi
 
 Choose MAMP, MAMP PRO, or Both and select an installed PHP version. Select GMP, Imagick, FFmpeg and FFprobe, or 2 GiB uploads, then apply the changes. The app backs up configuration files before editing them. Restart the selected MAMP servers to load the new settings.
 
+The PHP picker labels the installed default for each edition. Changing to a single edition selects its default when available. **Both** changes the selected PHP version in both editions. If their defaults differ, choose each edition separately to configure its own default. Individual MAMP PRO sites may use another PHP version.
+
 ## Database tools
 
 Open **Database** in the menu bar or main window toolbar.
@@ -24,6 +26,8 @@ Open **Database** in the menu bar or main window toolbar.
 - **Schedule** runs one configured sync while the app stays open. The schedule and connection credentials are held in memory for that session. Use **Scheduled Sync** to cancel it before it runs.
 - **New Database** lets you choose a name, encoding and collation. The database is created when you confirm the restore or sync.
 - **Revert Restore** uses backups saved by this app for the matching MySQL server. Database replacement stages the dump first, saves the destination, and attempts automatic recovery if the final import fails. Pause other writes to the target during a restore or revert.
+
+Replacement stops if staging creates no tables, views, routines, or events. A server with binary logging may also reject a trigger or stored function during staging (MySQL error 1419). The app leaves the destination and server policy unchanged in that case. Review the affected objects with the database administrator before retrying.
 
 The Help menu contains the built-in guides. PostgreSQL and SQLite data need a MySQL-compatible export.
 
@@ -39,12 +43,14 @@ In XenForo Admin CP, open **Setup → Options → Search engine optimization (SE
 
 Open **Backup → Backup & Restore**, or use the external-drive button in the toolbar.
 
-- **Create Backup** saves selected site folders, user database dumps, copies of PHP configuration files, and other files in a portable folder. Connect to the appropriate MAMP MySQL server to select databases. For an application-consistent backup, pause writes while the files and databases are copied.
-- **Restore** verifies the selected item against the manifest before publishing it. New backups record POSIX file and directory permissions for restores to compatible filesystems. Replacing an existing document root keeps its root permissions and saves the original folder beside it. A restored folder can be registered as a new MAMP PRO site through its Automation interface.
+- **Create Backup** saves selected site folders, user database dumps, copies of PHP configuration files, and other files in a single unencrypted ZIP archive. Use **Save ZIP** to choose a new filename. Connect to the appropriate MAMP MySQL server to select databases. For an application-consistent backup, pause writes while the files and databases are copied.
+- **Restore** opens a ZIP with **Open ZIP** or an older folder with **Open Legacy Folder**. It extracts only the index and the selected item into private temporary storage and verifies the selected item against the manifest before publishing it. New backups record POSIX file and directory permissions for restores to compatible filesystems. Replacing an existing document root keeps its root permissions and saves the original folder beside it. A restored folder can be registered as a new MAMP PRO site through its Automation interface.
+- **Include encrypted MySQL username and password** appears after connecting and selecting a database. It stores the connected account, which can have privileges beyond the selected databases. Choose a distinct backup password of at least 12 characters and keep it separately. The app uses PBKDF2-HMAC-SHA256 with 600,000 iterations, a random salt per database, and AES-256-GCM to protect each login in the ZIP index. SQL dumps, site files, and other archive contents remain readable.
+- **Unlock Login** fills the username and masked password for the selected database. Review the destination and click **Connect**. Unlocking does not create users, grant privileges, or change MySQL passwords. If the backup password is lost, use another valid MySQL login to restore the dump.
 - **Database restore** uses the local MySQL connection and the app’s staging, replacement backup, and recovery workflow. Same-name imports and restores into another compatible database name are supported on the Mac. Use an account with privileges for the selected backup or restore operation.
 - **PHP restore** applies portable values to a selected installed PHP version. Full source configuration is kept in the backup for reference. Runtime-specific paths, extension binaries and directives that load code are left for review on the destination.
-- **iCloud Drive and USB** use macOS’s file picker. Select a folder in iCloud Drive or on an attached volume. Keep the entire portable folder together and wait for it to finish downloading on the destination. exFAT works for a shared Mac and Windows drive.
-- **Windows and other MAMP installations** can use the site files and SQL dumps with MAMP or MAMP PRO’s native tools. The backup includes a restore guide and an unmodified PHP configuration reference. Import SQL only from a backup you trust. The native Backup & Restore sheet runs on macOS.
+- **iCloud Drive and USB** use macOS’s file picker. Select a folder in iCloud Drive or on an attached volume. Wait for the ZIP to finish downloading on the destination. exFAT works for a shared Mac and Windows drive.
+- **Windows and other MAMP installations** can extract the ZIP and use the site files and SQL dumps with MAMP or MAMP PRO’s native tools. The backup includes a restore guide and an unmodified PHP configuration reference. Import SQL only from a backup you trust. The native Backup & Restore sheet runs on macOS.
 
 Keep backups private. Site files can contain secrets and the SQL can contain user data. Links that stay inside a selected site are copied as normal files or folders. Links outside the site must be backed up separately. Recreate destination-specific MAMP host settings, certificates, database accounts, and dependencies on the other device.
 
@@ -71,6 +77,16 @@ The **MAMP Local HTTPS** extension opens a local development URL, remembers your
 
 Open **Homebrew → Check for Homebrew Updates** to compare the installed version with the latest official Homebrew GitHub release. The app downloads the official `Homebrew.pkg`, checks its SHA-256 digest, Developer ID Installer signature, and Apple notarization, then offers **Open Installer**. Complete the installation in the macOS Installer and select **Check Again** to refresh the installed version.
 
+## Settings
+
+Open **Settings** with **⌘,** or the toolbar gear. Choose System, Light, or Dark to change appearance immediately. Set the preferred MAMP edition for the next launch and the default location for the next Backup & Restore session. These choices do not modify either server installation.
+
+Under **Software Updates**, check now or enable daily, weekly, or 30-day checks. Automatic downloads and installation are optional and require automatic checks. Turning checks off also turns off automatic downloads.
+
+Under **Settings → Notifications → Enable push notifications**, grant macOS permission to register this Mac with Apple Push Notification service. The app refreshes registration at launch and keeps the device token in memory. **Copy APNs Device Token** is available after registration for use with Apple’s Push Notifications Console or a trusted provider. This project does not include an automatic remote sender or upload the token. The development build uses the APNs development environment. Distribution requires a matching production provisioning profile.
+
+Separately, opt in to macOS alerts for software updates, backups and exports, or restores and syncs. macOS asks for permission when you first enable alerts. Notifications are generated on this Mac while the app runs. No backup paths, database names, or credentials are sent to a server.
+
 ## App updates
 
 Use **MAMP Media Setup → Check for Updates**. The app uses [Sparkle](https://sparkle-project.org/) for release notes, download progress, archive verification, extraction, and install-and-relaunch. Automatic checks and installations are off by default and can be enabled using Sparkle’s update controls.
@@ -80,15 +96,38 @@ The app expects the signed `appcast.xml` asset on the repository’s latest publ
 ### Preparing a release
 
 1. Build the Release configuration of `MAMP Media Setup.xcodeproj`. Use Developer ID signing and notarization for distribution through GitHub so Gatekeeper can accept the downloaded app.
-2. Run the command below with the Release app, Sparkle’s tools directory, and an empty output directory. The Sparkle private key stays in the publisher’s login Keychain under `dev.tyleraustin.mamp-media-setup`.
+2. Run the command below with the Release app, the Sparkle 2.11.0 tools directory, and an empty output directory. The Sparkle private key stays in the publisher’s login Keychain under `dev.tyleraustin.mamp-media-setup`.
 3. Publish both outputs as assets on the GitHub release tagged `v<version>`.
 
 ```sh
 ./script/prepare_release.sh "/path/to/MAMP Media Setup.app" "/path/to/Sparkle/bin" "/path/to/empty-output"
 ```
 
+The script verifies that the generated signed appcast contains the app’s bundle identifier. Enable SURequireFeedBundleIdentifier in the app only after the published feed includes that identifier. Older feeds lack this field and would be rejected.
+
 The script produces the archive and signed appcast locally. It has no publishing step.
 
 ## Build from source
 
-Open `MAMP Media Setup.xcodeproj` in Xcode, select a development team under **Signing & Capabilities**, and run the **MAMP Media Setup** scheme on **My Mac**. Xcode resolves Sparkle 2.10.1. The macOS deployment target is 26.0.
+Open `MAMP Media Setup.xcodeproj` in Xcode, select a development team under **Signing & Capabilities**, and run the **MAMP Media Setup** scheme on **My Mac**. Xcode resolves Sparkle 2.11.0 and ZIPFoundation 0.9.21. The macOS deployment target is 26.0. The Xcode target uses U.S. English (en-US) and the Localizable and InfoPlist string catalogs. Manage the app icon and MediaAccent color in AppMetadata/Assets.xcassets.
+
+## Integration checks
+
+Run these from the project root on a Mac with both editions installed. The configuration checks read installed defaults and use temporary files. The database checks initialize disposable MySQL instances with private Unix sockets and TCP disabled. They require the corresponding bundled MySQL binaries.
+
+```sh
+swift test
+bash Tests/configuration-integration.sh
+bash Tests/database-integration.sh 57
+bash Tests/database-integration.sh 80
+```
+
+## iCloud Drive folder
+
+Select **Backup → Backup & Restore → iCloud Drive** to use **iCloud Drive/MAMP Media Setup**. The app creates the folder on demand, adds a Finder folder icon with the app badge, and preserves an existing custom icon. The folder is the default destination for new backups and the starting point for opening a backup. You can still choose another folder. Creating the folder does not upload a backup. Wait for Finder to finish syncing before restoring on another Mac.
+
+## Enhanced Security
+
+The Xcode app and Safari extension builds enable Enhanced Security. The app uses version 2 runtime protections and keeps Apple Events access for MAMP PRO. The main executable excludes pointer authentication because the bundled Sparkle binary lacks an arm64e slice. The extension can include arm64e alongside arm64. Recheck the Sparkle architectures when upgrading it.
+
+Restore and sync compare the names and types of tables, views, routines, events and triggers between staging and the destination. A mismatch triggers recovery from the saved restore point. This check does not compare individual rows.

@@ -8,15 +8,16 @@ case "$mode" in
 esac
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-product="MAMP Media Setup"
+scheme="MAMP Media Setup"
+product="$scheme Beta"
 executable=MAMPMediaSetup
 bundle_id=dev.tyleraustin.mamp-media-setup
 derived_data="$root/.build/xcode"
 app="$root/dist/$product.app"
 
 /usr/bin/xcodebuild -quiet \
-    -project "$root/$product.xcodeproj" \
-    -scheme "$product" \
+    -project "$root/$scheme.xcodeproj" \
+    -scheme "$scheme" \
     -configuration Debug \
     -destination "platform=macOS,arch=arm64" \
     -derivedDataPath "$derived_data" \

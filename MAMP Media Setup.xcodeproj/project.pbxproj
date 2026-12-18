@@ -7,13 +7,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9CA6F95C30D5D2E50006F296 /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA6F95B30D5D2E50006F296 /* SettingsSheet.swift */; };
+		9CA6F95E30D5D43E0006F296 /* BackupArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA6F95D30D5D43E0006F296 /* BackupArchive.swift */; };
+		9CA6F96030D5D4A10006F296 /* ActivityNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA6F95F30D5D4A10006F296 /* ActivityNotice.swift */; };
+		9CA6F96230D5D5A30006F296 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9CA6F96130D5D5A30006F296 /* Localizable.xcstrings */; };
+		9CA6F96430D5D5A30006F296 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9CA6F96330D5D5A30006F296 /* InfoPlist.xcstrings */; };
+		9CA6F96630D5D5BF0006F296 /* BackupLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA6F96530D5D5BF0006F296 /* BackupLogin.swift */; };
 		A81F170B2AA1000100000011 /* MAMPMediaSetupApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000012 /* MAMPMediaSetupApp.swift */; };
 		A81F170B2AA1000100000013 /* SetupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000014 /* SetupModel.swift */; };
 		A81F170B2AA1000100000015 /* Resources in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000016 /* Resources */; };
 		A81F170B2AA1000100000061 /* DatabaseModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000062 /* DatabaseModel.swift */; };
 		A81F170B2AA1000100000063 /* DatabaseSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000064 /* DatabaseSheets.swift */; };
 		A81F170B2AA1000100000065 /* DatabaseHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000066 /* DatabaseHelp.swift */; };
-		A81F170B2AA1000100000070 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000071 /* AppIcon.icns */; };
+		A81F170B2AA1000100000070 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000071 /* Assets.xcassets */; };
 		A81F170B2AA1000100000080 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000081 /* AppUpdater.swift */; };
 		A81F170B2AA1000100000082 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A81F170B2AA1000100000084 /* Sparkle */; };
 		A81F170B2AA1000100000090 /* HomebrewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000091 /* HomebrewModel.swift */; };
@@ -27,7 +33,7 @@
 		A81F170B2AA1000100000107 /* BackupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000108 /* BackupSheet.swift */; };
 		A81F170B2AA1000100000109 /* SystemTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010A /* SystemTLS.swift */; };
 		A81F170B2AA100010000010B /* MAMPWebTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010C /* MAMPWebTLS.swift */; };
-		A81F170B2AA1000100000110 /* MAMP Local HTTPS.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A81F170B2AA1000100000110 /* MAMP Local HTTPS Beta.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A81F170B2AA100010000010D /* MAMP Local HTTPS Beta.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A81F170B2AA100010000011A /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000119 /* SafariWebExtensionHandler.swift */; };
 		A81F170B2AA1000100000130 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000120 /* manifest.json */; };
 		A81F170B2AA1000100000131 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000121 /* popup.html */; };
@@ -36,6 +42,7 @@
 		A81F170B2AA1000100000134 /* icon-128.png in Resources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000124 /* icon-128.png */; };
 		A81F170B2AA1000100000140 /* FriendlyURLService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000141 /* FriendlyURLService.swift */; };
 		A81F170B2AA1000100000142 /* FriendlyURLSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81F170B2AA1000100000143 /* FriendlyURLSheet.swift */; };
+		CC2F170B2AA1000100000092 /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = CC2F170B2AA1000100000094 /* ZIPFoundation */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -49,28 +56,34 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		A81F170B2AA100010000010F /* Embed App Extensions */ = {
+		A81F170B2AA100010000010F /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				A81F170B2AA1000100000110 /* MAMP Local HTTPS.appex in Embed App Extensions */,
+				A81F170B2AA1000100000110 /* MAMP Local HTTPS Beta.appex in Embed Foundation Extensions */,
 			);
-			name = "Embed App Extensions";
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		A81F170B2AA1000100000008 /* MAMP Media Setup.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MAMP Media Setup.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		9CA6F95B30D5D2E50006F296 /* SettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
+		9CA6F95D30D5D43E0006F296 /* BackupArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupArchive.swift; sourceTree = "<group>"; };
+		9CA6F95F30D5D4A10006F296 /* ActivityNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityNotice.swift; sourceTree = "<group>"; };
+		9CA6F96130D5D5A30006F296 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		9CA6F96330D5D5A30006F296 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		9CA6F96530D5D5BF0006F296 /* BackupLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupLogin.swift; sourceTree = "<group>"; };
+		A81F170B2AA1000100000008 /* MAMP Media Setup Beta.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MAMP Media Setup Beta.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A81F170B2AA1000100000012 /* MAMPMediaSetupApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MAMPMediaSetupApp.swift; sourceTree = "<group>"; };
 		A81F170B2AA1000100000014 /* SetupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupModel.swift; sourceTree = "<group>"; };
 		A81F170B2AA1000100000016 /* Resources */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources; sourceTree = "<group>"; };
 		A81F170B2AA1000100000062 /* DatabaseModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseModel.swift; sourceTree = "<group>"; };
 		A81F170B2AA1000100000064 /* DatabaseSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseSheets.swift; sourceTree = "<group>"; };
 		A81F170B2AA1000100000066 /* DatabaseHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseHelp.swift; sourceTree = "<group>"; };
-		A81F170B2AA1000100000071 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		A81F170B2AA1000100000071 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A81F170B2AA1000100000072 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A81F170B2AA1000100000081 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 		A81F170B2AA1000100000091 /* HomebrewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewModel.swift; sourceTree = "<group>"; };
@@ -85,7 +98,7 @@
 		A81F170B2AA1000100000108 /* BackupSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSheet.swift; sourceTree = "<group>"; };
 		A81F170B2AA100010000010A /* SystemTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemTLS.swift; sourceTree = "<group>"; };
 		A81F170B2AA100010000010C /* MAMPWebTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MAMPWebTLS.swift; sourceTree = "<group>"; };
-		A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "MAMP Local HTTPS.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A81F170B2AA100010000010D /* MAMP Local HTTPS Beta.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "MAMP Local HTTPS Beta.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A81F170B2AA1000100000119 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
 		A81F170B2AA100010000011C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A81F170B2AA100010000011D /* SafariExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SafariExtension.entitlements; sourceTree = "<group>"; };
@@ -104,6 +117,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A81F170B2AA1000100000082 /* Sparkle in Frameworks */,
+				CC2F170B2AA1000100000092 /* ZIPFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,8 +144,8 @@
 		A81F170B2AA1000100000007 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A81F170B2AA1000100000008 /* MAMP Media Setup.app */,
-				A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */,
+				A81F170B2AA1000100000008 /* MAMP Media Setup Beta.app */,
+				A81F170B2AA100010000010D /* MAMP Local HTTPS Beta.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -159,6 +173,10 @@
 				A81F170B2AA1000100000141 /* FriendlyURLService.swift */,
 				A81F170B2AA1000100000143 /* FriendlyURLSheet.swift */,
 				A81F170B2AA1000100000016 /* Resources */,
+				9CA6F95B30D5D2E50006F296 /* SettingsSheet.swift */,
+				9CA6F95D30D5D43E0006F296 /* BackupArchive.swift */,
+				9CA6F95F30D5D4A10006F296 /* ActivityNotice.swift */,
+				9CA6F96530D5D5BF0006F296 /* BackupLogin.swift */,
 			);
 			name = MAMPMediaSetup;
 			path = Sources/MAMPMediaSetup;
@@ -167,9 +185,11 @@
 		A81F170B2AA1000100000073 /* AppMetadata */ = {
 			isa = PBXGroup;
 			children = (
-				A81F170B2AA1000100000071 /* AppIcon.icns */,
+				A81F170B2AA1000100000071 /* Assets.xcassets */,
 				A81F170B2AA1000100000072 /* Info.plist */,
 				A81F170B2AA1000100000100 /* MAMPMediaSetup.entitlements */,
+				9CA6F96130D5D5A30006F296 /* Localizable.xcstrings */,
+				9CA6F96330D5D5A30006F296 /* InfoPlist.xcstrings */,
 			);
 			path = AppMetadata;
 			sourceTree = "<group>";
@@ -199,7 +219,7 @@
 				A81F170B2AA1000100000004 /* Sources */,
 				A81F170B2AA1000100000005 /* Frameworks */,
 				A81F170B2AA1000100000006 /* Resources */,
-				A81F170B2AA100010000010F /* Embed App Extensions */,
+				A81F170B2AA100010000010F /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
@@ -209,9 +229,10 @@
 			name = "MAMP Media Setup";
 			packageProductDependencies = (
 				A81F170B2AA1000100000084 /* Sparkle */,
+				CC2F170B2AA1000100000094 /* ZIPFoundation */,
 			);
 			productName = "MAMP Media Setup";
-			productReference = A81F170B2AA1000100000008 /* MAMP Media Setup.app */;
+			productReference = A81F170B2AA1000100000008 /* MAMP Media Setup Beta.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A81F170B2AA100010000010E /* MAMP Local HTTPS */ = {
@@ -228,7 +249,7 @@
 			);
 			name = "MAMP Local HTTPS";
 			productName = "MAMP Local HTTPS";
-			productReference = A81F170B2AA100010000010D /* MAMP Local HTTPS.appex */;
+			productReference = A81F170B2AA100010000010D /* MAMP Local HTTPS Beta.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -237,7 +258,8 @@
 		A81F170B2AA1000100000001 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
-				LastUpgradeCheck = 2720;
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2730;
 				TargetAttributes = {
 					A81F170B2AA1000100000003 = {
 						CreatedOnToolsVersion = 27.2;
@@ -246,15 +268,17 @@
 			};
 			buildConfigurationList = A81F170B2AA1000100000017 /* Build configuration list for PBXProject "MAMP Media Setup" */;
 			compatibilityVersion = "Xcode 14.0";
-			developmentRegion = en;
+			developmentRegion = "en-US";
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				"en-US",
 				en,
 				Base,
 			);
 			mainGroup = A81F170B2AA1000100000002;
 			packageReferences = (
 				A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				CC2F170B2AA1000100000093 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 			);
 			productRefGroup = A81F170B2AA1000100000007 /* Products */;
 			projectDirPath = "";
@@ -272,7 +296,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				A81F170B2AA1000100000015 /* Resources in Resources */,
-				A81F170B2AA1000100000070 /* AppIcon.icns in Resources */,
+				A81F170B2AA1000100000070 /* Assets.xcassets in Resources */,
+				9CA6F96430D5D5A30006F296 /* InfoPlist.xcstrings in Resources */,
+				9CA6F96230D5D5A30006F296 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -299,6 +325,7 @@
 				A81F170B2AA1000100000061 /* DatabaseModel.swift in Sources */,
 				A81F170B2AA1000100000063 /* DatabaseSheets.swift in Sources */,
 				A81F170B2AA1000100000065 /* DatabaseHelp.swift in Sources */,
+				9CA6F95C30D5D2E50006F296 /* SettingsSheet.swift in Sources */,
 				A81F170B2AA1000100000080 /* AppUpdater.swift in Sources */,
 				A81F170B2AA1000100000090 /* HomebrewModel.swift in Sources */,
 				A81F170B2AA1000100000092 /* HomebrewSheet.swift in Sources */,
@@ -308,7 +335,10 @@
 				A81F170B2AA1000100000101 /* PortableBackup.swift in Sources */,
 				A81F170B2AA1000100000103 /* PHPRestoreSettings.swift in Sources */,
 				A81F170B2AA1000100000105 /* BackupModel.swift in Sources */,
+				9CA6F95E30D5D43E0006F296 /* BackupArchive.swift in Sources */,
 				A81F170B2AA1000100000107 /* BackupSheet.swift in Sources */,
+				9CA6F96030D5D4A10006F296 /* ActivityNotice.swift in Sources */,
+				9CA6F96630D5D5BF0006F296 /* BackupLogin.swift in Sources */,
 				A81F170B2AA1000100000109 /* SystemTLS.swift in Sources */,
 				A81F170B2AA100010000010B /* MAMPWebTLS.swift in Sources */,
 				A81F170B2AA1000100000140 /* FriendlyURLService.swift in Sources */,
@@ -339,12 +369,43 @@
 		A81F170B2AA1000100000019 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -354,11 +415,41 @@
 		A81F170B2AA1000100000020 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ENABLE_MODULES = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 5.0;
 			};
@@ -368,14 +459,18 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = "$(ARCHS_STANDARD)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = AppMetadata/MAMPMediaSetup.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 13;
-				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_APP_SANDBOX = NO;
+				ENABLE_ENHANCED_SECURITY = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
 				EXCLUDED_ARCHS = x86_64;
 				EXECUTABLE_NAME = MAMPMediaSetup;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -388,8 +483,9 @@
 				MARKETING_VERSION = 1.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup";
 				PRODUCT_MODULE_NAME = MAMPMediaSetup;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME) Beta";
 				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Debug;
 		};
@@ -397,14 +493,18 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = "$(ARCHS_STANDARD)";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = AppMetadata/MAMPMediaSetup.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_IDENTITY = "Developer ID Application: Nick Boland (8NPYWSGZKN)";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 13;
-				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				DEAD_CODE_STRIPPING = YES;
 				ENABLE_APP_SANDBOX = NO;
+				ENABLE_ENHANCED_SECURITY = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_POINTER_AUTHENTICATION = NO;
 				EXCLUDED_ARCHS = x86_64;
 				EXECUTABLE_NAME = MAMPMediaSetup;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -419,6 +519,7 @@
 				PRODUCT_MODULE_NAME = MAMPMediaSetup;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Release;
 		};
@@ -427,12 +528,15 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				ARCHS = "$(ARCHS_STANDARD)";
+				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = SafariExtension/SafariExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 13;
-				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_HARDWARE_CHECKED_POINTER_ARITHMETIC_SLICE = YES;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SafariExtension/Info.plist;
@@ -444,7 +548,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.12;
 				PRODUCT_BUNDLE_IDENTIFIER = "dev.tyleraustin.mamp-media-setup.local-https";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = "$(TARGET_NAME) Beta";
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = macosx;
 			};
@@ -455,12 +559,15 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				ARCHS = "$(ARCHS_STANDARD)";
+				CLANG_ENABLE_OBJC_WEAK = YES;
 				CODE_SIGN_ENTITLEMENTS = SafariExtension/SafariExtension.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 13;
-				DEVELOPMENT_TEAM = 8NPYWSGZKN;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_ENHANCED_SECURITY = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_HARDWARE_CHECKED_POINTER_ARITHMETIC_SLICE = YES;
 				EXCLUDED_ARCHS = x86_64;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = SafariExtension/Info.plist;
@@ -516,7 +623,15 @@
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
 			requirement = {
 				kind = exactVersion;
-				version = 2.10.1;
+				version = 2.11.0;
+			};
+		};
+		CC2F170B2AA1000100000093 /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation";
+			requirement = {
+				kind = exactVersion;
+				version = 0.9.21;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -526,6 +641,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A81F170B2AA1000100000083 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		CC2F170B2AA1000100000094 /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CC2F170B2AA1000100000093 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

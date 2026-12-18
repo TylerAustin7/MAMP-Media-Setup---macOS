@@ -20,6 +20,8 @@ fail() { say "$*" >&2; exit 1; }
 if [[ "$action" == list ]]; then
     active="$(/usr/bin/defaults read de.appsolute.MAMP phpVersion 2>/dev/null || true)"
     printf 'active\t%s\n' "$active"
+    pro_active="$(/usr/bin/defaults read de.appsolute.mamppro phpVersion 2>/dev/null || true)"
+    printf 'pro-active\t%s\n' "$pro_active"
     for installed_edition in mamp pro; do
         if installed_version="$(mamp_bundle_version "$installed_edition")"; then
             printf 'installation\t%s\t%s\n' "$installed_edition" "$installed_version"
@@ -121,7 +123,12 @@ if [[ "$action" == inspect ]]; then
     fi
     if [[ "$edition" != mamp ]]; then
         say ""; say "MAMP PRO PHP template"
-        inspect_ini "$pro_ini"
+        if [[ -f "$pro_ini" ]]; then
+            inspect_ini "$pro_ini"
+        else
+            say "Using MAMP PRO’s bundled PHP template. No custom template exists."
+            inspect_ini "$php_root/conf/php.ini.temp"
+        fi
     fi
     exit 0
 fi
@@ -229,6 +236,19 @@ if [[ "$action" == build-check ]]; then
     build_gmp
     exit 0
 fi
+
+check_pro_templates() {
+    local name
+    [[ ! -L "$pro_data" && ! -L "$pro_templates" ]] ||
+        { say "MAMP PRO template folders must be real directories."; return 1; }
+    for name in "php$version.ini.temp" httpd.conf.temp nginx.conf.temp; do
+        [[ "$upload" == yes || "$name" == "php$version.ini.temp" ]] || continue
+        [[ ! -e "$pro_data/templates-unsaved/$name" ]] ||
+            { say "Save the open MAMP PRO template $name, then apply again."; return 1; }
+    done
+    return 0
+}
+if [[ "$edition" != mamp ]]; then check_pro_templates || exit 1; fi
 
 staged=()
 targets=()
@@ -359,13 +379,9 @@ if [[ "$edition" != pro ]]; then
 fi
 if [[ "$edition" != mamp ]]; then
     say "Preparing persistent MAMP PRO templates."
-    [[ -d "$pro_data" && ! -L "$pro_data" ]] || /bin/mkdir -p "$pro_data"
-    [[ -d "$pro_templates" && ! -L "$pro_templates" ]] || /bin/mkdir -p "$pro_templates"
-    [[ ! -L "$pro_data" && ! -L "$pro_templates" ]] || fail "MAMP PRO template folders must be real directories."
-    for name in "php$version.ini.temp" httpd.conf.temp nginx.conf.temp; do
-        [[ ! -f "$pro_data/templates-unsaved/$name" ]] ||
-            fail "Save the open MAMP PRO template $name, then apply again."
-    done
+    check_pro_templates || exit 1
+    /bin/mkdir -p "$pro_templates"
+    check_pro_templates || exit 1
     php_template="$pro_ini"
     [[ -f "$php_template" ]] || php_template="$php_root/conf/php.ini.temp"
     apache_template="$pro_apache"
@@ -455,6 +471,7 @@ commit() {
     local i target temporary
     for (( i=0; i<${#targets[@]}; i++ )); do
         target="${targets[i]}"
+        if [[ "$target" == "$pro_templates/"* ]]; then check_pro_templates || return 1; fi
         temporary="$(/usr/bin/mktemp "$target.stage-media.XXXXXXXX")" || return 1
         if [[ "${existing[i]}" == yes ]]; then
             if [[ -L "$target" ]] || ! /usr/bin/cmp -s "$target" "$work/original.$i" || ! /bin/cp -p "$target" "$temporary"; then

@@ -2,6 +2,64 @@ import CryptoKit
 import Foundation
 import ZIPFoundation
 
+// A transfer stays cancellable until the final rename or MySQL commit decision.
+// Detached workers share this control with the sheet that started the transfer.
+final class TransferControl: @unchecked Sendable {
+    @TaskLocal static var current: TransferControl?
+    private let lock = NSLock()
+    private var canceled = false
+    private var committed = false
+    private var decision: URL?
+
+    @discardableResult
+    func cancel() -> Bool {
+        lock.withLock {
+            guard !committed, !canceled else { return false }
+            if let decision {
+                // mkdir is atomic. Either the shell commits or this request wins.
+                guard mkdir(decision.path, 0o700) == 0 else { return false }
+            }
+            canceled = true
+            return true
+        }
+    }
+
+    func check() throws {
+        try lock.withLock {
+            if canceled { throw CancellationError() }
+        }
+    }
+
+    func commit() throws {
+        try lock.withLock {
+            if canceled { throw CancellationError() }
+            committed = true
+        }
+    }
+
+    func beginSQL(at path: URL) throws {
+        try lock.withLock {
+            if canceled { throw CancellationError() }
+            decision = path
+        }
+    }
+
+    func endSQL() {
+        lock.withLock {
+            decision = nil
+            committed = true
+        }
+    }
+
+    static func worker<T: Sendable>(priority: TaskPriority, _ work: @escaping @Sendable () throws -> T) -> Task<T, Error> {
+        let control = current
+        return Task.detached(priority: priority) {
+            try control?.check()
+            return try $current.withValue(control) { try work() }
+        }
+    }
+}
+
 enum BackupArchive {
     static func temporaryFolder(in parent: URL = FileManager.default.temporaryDirectory) throws -> URL {
         let url = parent.appendingPathComponent(".mamp-archive-\(UUID().uuidString)", isDirectory: true)
@@ -20,10 +78,12 @@ enum BackupArchive {
         let archive = staging.appendingPathComponent("backup.zip")
         // Explicit UTF-8 flags keep non-ASCII site names portable across Mac and Windows.
         let names = try files.contentsOfDirectory(atPath: folder.path).sorted()
+        try TransferControl.current?.check()
         try TLSProcess.run("/usr/bin/tar", ["--format", "zip", "--options", "zip:hdrcharset=UTF-8",
                                            "--no-mac-metadata", "-cf", archive.path, "-C", folder.path, "--"] + names)
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: archive.path)
         try verifyPayload(in: archive, manifest: read(archive))
+        try TransferControl.current?.commit()
         try files.moveItem(at: archive, to: destination)
     }
 
@@ -57,6 +117,7 @@ enum BackupArchive {
     private static func stream(_ entry: Entry, from archive: Archive, consume: (Data) throws -> Void) throws {
         var remaining = entry.uncompressedSize
         let checksum = try archive.extract(entry) { data in
+            try TransferControl.current?.check()
             guard UInt64(data.count) <= remaining else { throw BackupError("Invalid ZIP entry length.") }
             try consume(data)
             remaining -= UInt64(data.count)
@@ -103,6 +164,7 @@ enum BackupArchive {
         var seen = Set<String>()
         var indexBytes: UInt64 = 0
         for entry in archive {
+            try TransferControl.current?.check()
             guard entry.type != .symlink else { throw BackupError("The ZIP contains a symbolic link.") }
             if entry.type == .directory { continue }
             let path = entry.path

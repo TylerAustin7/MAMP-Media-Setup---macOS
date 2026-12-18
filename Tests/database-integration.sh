@@ -79,7 +79,44 @@ if run restore dest - - file "$root/divergent.sql" restore replace "$uuid" > "$r
 grep -q 'previous destination was restored' "$root/result" || { cat "$root/result"; exit 1; }
 [[ "$(sql 'SELECT id FROM dest.original')" == 7 ]]
 [[ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User LIKE 'mms_load_%'")" == "$accounts" ]]
-run restore copy_db - - schema src sync new "$uuid"
+# Cancel after the real import starts. A scoped user must still be able to
+# authenticate with its original password and read the previous destination.
+sql "CREATE USER 'fixture_reader'@'localhost' IDENTIFIED BY 'test-only-MySQL-83'; GRANT SELECT ON dest.* TO 'fixture_reader'@'localhost'"
+printf '[client]\nuser=fixture_reader\npassword=test-only-MySQL-83\n' > "$root/reader.cnf"
+cat > "$root/cancel.sql" <<'SQL'
+CREATE TABLE incoming(id int);
+INSERT INTO incoming VALUES (123);
+SELECT SLEEP(IF(DATABASE() LIKE 'mamp_restore_internal_%', 0, 2));
+SQL
+for target in dest newdb; do
+    mode=new
+    if [[ "$target" == dest ]]; then mode=replace; fi
+    decision="$root/decision-$target"
+    MMS_TRANSFER_DECISION="$decision" run restore "$target" - - file "$root/cancel.sql" restore "$mode" "$uuid" > "$root/canceled" 2>&1 &
+    operation=$!
+    for ((i=0;i<300;i++)); do
+        if [[ "$(sql "SELECT id FROM $target.incoming" 2>/dev/null || true)" == 123 ]]; then break; fi
+        kill -0 "$operation" 2>/dev/null || { cat "$root/canceled"; exit 1; }
+        sleep .05
+    done
+    [[ "$i" -lt 300 ]]
+    mkdir "$decision"
+    result=0
+    wait "$operation" || result=$?
+    [[ "$result" == 125 ]] || { cat "$root/canceled"; exit 1; }
+    grep -q 'previous destination was restored' "$root/canceled"
+    [[ "$("$base/bin/mysql" --defaults-file="$root/reader.cnf" --protocol=SOCKET --socket="$socket" -BN -e 'SELECT id FROM dest.original')" == 7 ]]
+    [[ "$(sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='newdb'")" == 0 ]]
+    [[ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User LIKE 'mms_load_%'")" == "$accounts" ]]
+done
+echo 'Verified cancellation and original MySQL login after destination writes'
+mkdir "$root/early"
+result=0
+MMS_TRANSFER_DECISION="$root/early" run restore copy_db - - schema src sync new "$uuid" > "$root/early.log" 2>&1 || result=$?
+[[ "$result" == 125 ]]
+[[ "$(sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='copy_db'")" == 0 ]]
+MMS_TRANSFER_DECISION="$root/commit" run restore copy_db - - schema src sync new "$uuid"
+[[ -d "$root/commit" ]]
 [[ "$(sql 'SELECT id FROM copy_db.t')" == 42 ]]
 [[ "$(sql 'SELECT id FROM copy_db.visible')" == 42 ]]
 [[ "$(sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE 'mamp_restore_internal_%'")" == 0 ]]

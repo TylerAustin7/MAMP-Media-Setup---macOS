@@ -87,6 +87,9 @@
     "Cancel Download" : {
 
     },
+    "Cancel Operation" : {
+
+    },
     "Cancel Scheduled Sync" : {
 
     },
@@ -486,7 +489,7 @@
     "Registering with Apple…" : {
 
     },
-    "Remote alerts require a push provider. Local alerts below work independently while the app is running." : {
+    "Remote push notifications require an APNs provider. Local alerts work independently while the app is running." : {
 
     },
     "Remove %@" : {

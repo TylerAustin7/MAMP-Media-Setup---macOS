@@ -45,6 +45,71 @@ private func withFolder(_ body: (URL) throws -> Void) throws {
     }
 }
 
+@Test func canceledFileAndPHPRestoresPreserveOriginals() throws {
+    try withFolder { root in
+        let files = FileManager.default
+        let site = root.appendingPathComponent("site")
+        try files.createDirectory(at: site, withIntermediateDirectories: false)
+        let ini = site.appendingPathComponent("php.ini")
+        let incoming = root.appendingPathComponent("incoming.ini")
+        try Data("memory_limit = 512M\n".utf8).write(to: incoming)
+        let original = Data("memory_limit = 64M\n".utf8)
+        try original.write(to: ini)
+        let work = try PortableBackup.begin(in: root, sourceRoots: [site])
+        let item = try PortableBackup.copy(site, kind: .site, name: "Site", into: work.staging)
+        let backup = try PortableBackup.finish(work, items: [item], instructions: "")
+        let before = try files.contentsOfDirectory(atPath: root.path).sorted()
+        let control = TransferControl()
+        #expect(control.cancel())
+        TransferControl.$current.withValue(control) {
+            #expect(throws: CancellationError.self) {
+                try PortableBackup.restore(item, from: backup, to: site, replaceExisting: true)
+            }
+            #expect(throws: CancellationError.self) {
+                try PHPRestoreSettings.restore(from: incoming, to: (ini, ini))
+            }
+            #expect(throws: CancellationError.self) {
+                try BackupArchive.publish(backup, to: root.appendingPathComponent("output.zip"))
+            }
+        }
+        #expect(try files.contentsOfDirectory(atPath: root.path).sorted() == before)
+        #expect(try files.contentsOfDirectory(atPath: site.path) == ["php.ini"])
+        #expect(try Data(contentsOf: ini) == original)
+    }
+}
+
+@Test func cancellationCannotOverrideCommittedTransfer() throws {
+    try withFolder { root in
+        let decision = root.appendingPathComponent("decision")
+        let control = TransferControl()
+        try control.beginSQL(at: decision)
+        try FileManager.default.createDirectory(at: decision, withIntermediateDirectories: false)
+        #expect(!control.cancel())
+        control.endSQL()
+        #expect(!control.cancel())
+        let fileControl = TransferControl()
+        try fileControl.commit()
+        #expect(!fileControl.cancel())
+    }
+}
+
+@Test @MainActor func taskCancellationStopsBackupBeforePublishing() async throws {
+    let root = try BackupArchive.temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let zip = root.appendingPathComponent("test.zip")
+    let source = root.appendingPathComponent("source.ini")
+    try Data("memory_limit = 64M\n".utf8).write(to: source)
+    let model = BackupModel()
+    let task = Task {
+        await model.backup(to: zip, files: [BackupInput(kind: .php, name: "PHP", source: source)], databases: [])
+    }
+    task.cancel()
+    await task.value
+    #expect(model.wasCanceled)
+    #expect(!model.busy && !model.didFail)
+    #expect(!FileManager.default.fileExists(atPath: zip.path))
+}
+
 @Test(.enabled(if: FileManager.default.fileExists(atPath: "/Applications/MAMP PRO.app")))
 func proRewriteIsRepeatable() throws {
     try withFolder { folder in
@@ -325,6 +390,14 @@ func localHTTPSRoundTrip(server: SSLWebServer) throws {
     await model.unlockLogin(saved, passphrase: "incorrect on retry")
     #expect(model.didFail)
     #expect(model.database.password.isEmpty)
+    model.database.username = "original-account"
+    model.database.password = "previous-fixture-password"
+    await model.unlockLogin(saved, passphrase: phrase)
+    #expect(model.database.username == login.username)
+    model.closeBackup()
+    #expect(model.database.username == "original-account")
+    #expect(model.database.password == "previous-fixture-password")
+    #expect(!model.database.connected)
     let swapped = BackupItem(id: UUID(), kind: .database, name: db.name, encoding: nil, collation: nil,
                              entries: db.entries, login: encrypted)
     #expect(throws: BackupError.self) { try BackupLogin.unlock(swapped, passphrase: phrase) }

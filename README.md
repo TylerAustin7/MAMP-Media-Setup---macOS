@@ -54,6 +54,14 @@ Open **Backup → Backup & Restore**, or use the external-drive button in the to
 
 Keep backups private. Site files can contain secrets and the SQL can contain user data. Links that stay inside a selected site are copied as normal files or folders. Links outside the site must be backed up separately. Recreate destination-specific MAMP host settings, certificates, database accounts, and dependencies on the other device.
 
+### Cancellation and recovery
+
+Choose **Cancel Operation** and wait for cleanup. Compression, exports and active MySQL statements may need to finish first. The app discards unfinished ZIPs and staged files. File and PHP replacements have a final commit point. Once committed, a late cancellation cannot undo them. Successful replacements retain a copy of the previous folder or PHP settings.
+
+Database restore, sync and revert save a recovery point before writing. If cancellation wins before the final commit, the app restores the previous database or removes a newly created database. A failed restore also attempts recovery. Pause other writers until the operation finishes. If the server goes offline, storage fails, or the process is forcibly terminated, automatic recovery may be impossible. Reconnect to the original server, inspect the destination and use **Database → Revert Restore** with the saved point if needed.
+
+Unlocking a saved login temporarily fills the connection fields. Canceling or failing the restore returns the previous username and password to those fields and requires reconnection. This does not reset MySQL account passwords, change existing grants, or save a separate plaintext copy of a login in the recovery point.
+
 See [Apple’s iCloud Drive instructions](https://support.apple.com/en-gb/guide/icloud/mm203b05aec8/1.0/icloud) and [MAMP’s Windows transfer guidance](https://documentation.mamp.info/en/MAMP-Windows/FAQ/).
 
 ## SSL Manager
@@ -83,9 +91,17 @@ Open **Settings** with **⌘,** or the toolbar gear. Choose System, Light, or Da
 
 Under **Software Updates**, check now or enable daily, weekly, or 30-day checks. Automatic downloads and installation are optional and require automatic checks. Turning checks off also turns off automatic downloads.
 
-Under **Settings → Notifications → Enable push notifications**, grant macOS permission to register this Mac with Apple Push Notification service. The app refreshes registration at launch and keeps the device token in memory. **Copy APNs Device Token** is available after registration for use with Apple’s Push Notifications Console or a trusted provider. This project does not include an automatic remote sender or upload the token. The development build uses the APNs development environment. Distribution requires a matching production provisioning profile.
+Under **Settings → Notifications → Enable push notifications**, grant macOS permission to register this Mac with Apple Push Notification service. The app refreshes registration at launch and keeps the device token in memory. **Copy APNs Device Token** is available after registration for use with Apple’s Push Notifications Console or a trusted provider. The app never uploads this token automatically. The development build uses the APNs development environment. Distribution requires a matching production provisioning profile.
 
 Separately, opt in to macOS alerts for software updates, backups and exports, or restores and syncs. macOS asks for permission when you first enable alerts. Notifications are generated on this Mac while the app runs. No backup paths, database names, or credentials are sent to a server.
+
+### Remaining limitations
+
+Remote push notifications require an APNs provider. The optional command-line sender in `script/send_push.swift` runs on a trusted Mac outside the app. It sends one alert on demand. There is no hosted service, automatic token upload, or automatic forwarding of local events.
+
+1. Run `swift script/send_push.swift --self-test` to check request signing offline with a temporary key.
+2. On the provider Mac, set `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_KEY_FILE` in the provider environment. Use the path to an Apple APNs signing key for this app. Keep the private key and device token outside the repository and app bundle, readable only by the provider account.
+3. Supply the current token as one line on standard input, for example `swift script/send_push.swift sandbox update < "$HOME/.config/mamp-device-token"`. Choose `sandbox` for a development entitlement or `production` for a production entitlement. Valid events are `update`, `backup`, `restore`, `canceled`, and `failed`. A successful request means Apple accepted the alert. Delivery still depends on device settings and connectivity.
 
 ## App updates
 

@@ -71,6 +71,24 @@ final class BackupModel {
     private(set) var restoredSite: URL?
 
     var busy: Bool { working || database.busy }
+    private var transfer: TransferControl?
+    private(set) var wasCanceled = false
+    var canCancel: Bool { transfer != nil }
+    private var priorLogin: BackupLogin?
+
+    func cancelTransfer() {
+        if transfer?.cancel() == true {
+            message = "Canceling after the current step. Waiting for cleanup…"
+        }
+    }
+
+    func undoLogin() {
+        guard let priorLogin else { return }
+        database.clearConnection()
+        database.username = priorLogin.username
+        database.password = priorLogin.password
+        self.priorLogin = nil
+    }
 
     func backup(to destination: URL, files: [BackupInput], databases: [DatabaseSchema],
                 loginPassphrase: String? = nil) async {
@@ -79,7 +97,7 @@ final class BackupModel {
         await perform("Creating backup…", notice: .backups) {
             let scoped = destination.startAccessingSecurityScopedResource()
             defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-            let work = try await Task.detached(priority: .userInitiated) {
+            let work = try await TransferControl.worker(priority: .userInitiated) {
                 let parent = destination.deletingLastPathComponent()
                 for input in files where PortableBackup.contains(parent, in: input.source) {
                     throw BackupError("Save the ZIP outside the site or folder you’re backing up.")
@@ -90,7 +108,7 @@ final class BackupModel {
             var items: [BackupItem] = []
             for input in files {
                 message = "Backing up \(input.name)…"
-                items.append(try await Task.detached(priority: .userInitiated) {
+                items.append(try await TransferControl.worker(priority: .userInitiated) {
                     let scoped = input.source.startAccessingSecurityScopedResource()
                     defer { if scoped { input.source.stopAccessingSecurityScopedResource() } }
                     return try PortableBackup.copy(input.source, kind: input.kind, name: input.name, into: work.staging)
@@ -108,12 +126,13 @@ final class BackupModel {
                     let section = try PortableBackup.prepareItem(in: work.staging, item: item)
                     let dump = section.appendingPathComponent("database.sql")
                     guard await database.perform(.export(.schema(schema.name, connection), dump)) else {
+                        if database.wasCanceled { throw CancellationError() }
                         throw BackupError(database.busy ? "Another database operation is running." : database.output)
                     }
-                    let entry = try await Task.detached(priority: .utility) {
+                    let entry = try await TransferControl.worker(priority: .utility) {
                         try PortableBackup.fileEntry(dump, path: ["database.sql"])
                     }.value
-                    let login = try await Task.detached(priority: .utility) { () throws -> BackupLogin.Envelope? in
+                    let login = try await TransferControl.worker(priority: .utility) { () throws -> BackupLogin.Envelope? in
                         guard let loginPassphrase else { return nil }
                         guard let digest = entry.sha256 else {
                             throw BackupError(String(localized: "The SQL dump is missing its checksum."))
@@ -126,7 +145,7 @@ final class BackupModel {
             }
             let captured = items
             message = "Compressing and verifying the ZIP archive…"
-            try await Task.detached(priority: .utility) {
+            try await TransferControl.worker(priority: .utility) {
                 let folder = try PortableBackup.finish(work, items: captured, instructions: Self.instructions)
                 defer { try? FileManager.default.removeItem(at: folder) }
                 try BackupArchive.publish(folder, to: destination)
@@ -138,6 +157,7 @@ final class BackupModel {
 
     func closeBackup() {
         guard !busy else { return }
+        undoLogin()
         manifest = nil
         backupDirectory = nil
         clearFeedback()
@@ -147,7 +167,7 @@ final class BackupModel {
         guard !busy else { return false }
         closeBackup()
         await perform("Reading backup…") {
-            let info = try await Task.detached(priority: .utility) {
+            let info = try await TransferControl.worker(priority: .utility) {
                 let scoped = directory.startAccessingSecurityScopedResource()
                 defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
                 return try BackupArchive.read(directory)
@@ -165,7 +185,7 @@ final class BackupModel {
         await perform("Checking and restoring \(item.name)…", notice: .restores) {
             try PortableBackup.validateComponent(name)
             let target = parent.appendingPathComponent(name, isDirectory: true)
-            let previous = try await Task.detached(priority: .userInitiated) {
+            let previous = try await TransferControl.worker(priority: .userInitiated) {
                 let folderScope = folder.startAccessingSecurityScopedResource()
                 let parentScope = parent.startAccessingSecurityScopedResource()
                 defer {
@@ -190,7 +210,7 @@ final class BackupModel {
         guard !busy, let folder = backupDirectory, item.kind == .php else { return }
         clearFeedback()
         await perform("Checking and restoring PHP settings…", notice: .restores) {
-            let result = try await Task.detached(priority: .userInitiated) {
+            let result = try await TransferControl.worker(priority: .userInitiated) {
                 let stage = try Self.stage(item, from: folder)
                 defer { try? FileManager.default.removeItem(at: stage) }
                 let paths = try PHPRestoreSettings.paths(edition: edition, version: version)
@@ -204,16 +224,19 @@ final class BackupModel {
     func unlockLogin(_ item: BackupItem, passphrase: String) async {
         guard !busy, item.login != nil, manifest?.items.contains(item) == true else { return }
         clearFeedback()
+        undoLogin()
+        priorLogin = BackupLogin(username: database.username, password: database.password)
         database.clearConnection()
         database.password = ""
         await perform(String(localized: "Unlocking saved MySQL login…")) {
-            let login = try await Task.detached(priority: .userInitiated) {
+            let login = try await TransferControl.worker(priority: .userInitiated) {
                 try BackupLogin.unlock(item, passphrase: passphrase)
             }.value
             database.username = login.username
             database.password = login.password
             message = String(localized: "Login filled. Check the destination server before connecting.")
         }
+        if didFail || wasCanceled { undoLogin() }
     }
 
     func restoreDatabase(_ item: BackupItem, name: String, replace: Bool, useDefaults: Bool) async {
@@ -234,23 +257,25 @@ final class BackupModel {
             let defaults = useDefaults ? ("-", "-") : sourcePair
             let target = existing.map(DatabaseDestination.init(schema:))
                 ?? DatabaseDestination(name: name, encoding: defaults.0, collation: defaults.1)
-            let stage = try await Task.detached(priority: .userInitiated) { try Self.stage(item, from: folder) }.value
+            let stage = try await TransferControl.worker(priority: .userInitiated) { try Self.stage(item, from: folder) }.value
             defer { try? FileManager.default.removeItem(at: stage) }
             guard database.transferConnection == connection else {
                 throw BackupError("The destination connection changed. Reconnect and retry.")
             }
             let dump = stage.appendingPathComponent("database.sql")
             guard await database.perform(.restore(target, .stagedSQL(dump), sync: false)) else {
+                if database.wasCanceled { throw CancellationError() }
                 throw BackupError(database.busy ? "Another database operation is running." : database.output)
             }
             message = "Restored \(target.name). The previous state is available under Database → Revert Restore."
         }
+        if didFail || wasCanceled { undoLogin() } else { priorLogin = nil }
     }
 
     func registerSite(host: String) async {
         guard !busy, let restoredSite else { return }
         await perform("Adding the restored site to MAMP PRO…") {
-            try await Task.detached(priority: .userInitiated) {
+            try await TransferControl.worker(priority: .userInitiated) {
                 try MAMPProSSL.createSite(hostname: host, documentRoot: restoredSite, enableSSL: false)
             }.value
             message = "MAMP PRO added the restored site. Review its PHP and database settings in MAMP PRO."
@@ -267,13 +292,30 @@ final class BackupModel {
     private func perform(_ progress: String, notice: ActivityNotice? = nil, _ block: () async throws -> Void) async {
         working = true
         didFail = false
+        wasCanceled = false
+        let control = notice == nil ? nil : TransferControl()
+        transfer = control
         message = progress
         defer {
             working = false
-            notice?.finished(notice == .backups ? "Backup" : "Restore", failed: didFail)
+            transfer = nil
+            let operation = notice == .backups ? "Backup" : "Restore"
+            if wasCanceled {
+                notice?.post("\(operation) canceled", body: message)
+            } else {
+                notice?.finished(operation, failed: didFail)
+            }
         }
-        do { try await block() }
-        catch {
+        do {
+            try await withTaskCancellationHandler {
+                try await TransferControl.$current.withValue(control) { try await block() }
+            } onCancel: {
+                control?.cancel()
+            }
+        } catch is CancellationError {
+            wasCanceled = true
+            message = "Canceled. No destination changes were kept."
+        } catch {
             didFail = true
             message = error.localizedDescription
         }

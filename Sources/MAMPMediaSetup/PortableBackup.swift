@@ -290,6 +290,7 @@ enum PortableBackup {
             throw BackupError("The restore destination changed while the backup was being checked. Select it again and retry.")
         }
 
+        try TransferControl.current?.commit()
         guard original != nil else {
             try files.moveItem(at: stage, to: destination)
             discardStage = false
@@ -361,6 +362,7 @@ enum PortableBackup {
         try validateDirectory(source)
         for entry in item.entries {
             var input = source
+            try TransferControl.current?.check()
             var output = destination
             for component in entry.path.dropLast() {
                 input = input.appendingPathComponent(component, isDirectory: true)
@@ -450,6 +452,7 @@ enum PortableBackup {
         var seen = Set<String>()
         for child in children where child.lastPathComponent != ".DS_Store" && child.lastPathComponent != "Icon\r" {
             let name = child.lastPathComponent
+            try TransferControl.current?.check()
             try validateComponent(name)
             guard seen.insert(portableKey(name)).inserted else {
                 throw BackupError("Names differing only by case cannot share a portable folder: \(child.path).")
@@ -508,6 +511,7 @@ enum PortableBackup {
         var hash = SHA256()
         var size: Int64 = 0
         while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+            try TransferControl.current?.check()
             size += Int64(chunk.count)
             hash.update(data: chunk)
         }

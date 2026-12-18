@@ -241,6 +241,7 @@ enum SetupProcess {
         _ name: String,
         _ arguments: [String],
         input: String? = nil,
+        transferDecision: URL? = nil,
         output: @MainActor @escaping (String) -> Void
     ) async throws -> Int32 {
         #if SWIFT_PACKAGE
@@ -260,7 +261,9 @@ enum SetupProcess {
             let pipe = Pipe()
             process.executableURL = URL(fileURLWithPath: "/bin/bash")
             process.arguments = [script.path] + arguments
-            process.environment = childEnvironment
+            var environment = childEnvironment
+            environment["MMS_TRANSFER_DECISION"] = transferDecision?.path
+            process.environment = environment
             process.standardOutput = pipe
             process.standardError = pipe
             let inputPipe = input == nil ? nil : Pipe()

@@ -112,7 +112,7 @@ struct NotificationPreferences: View {
                         Button("Copy APNs Device Token") { push.copyToken() }
                     }
                 }
-                Text("Remote alerts require a push provider. Local alerts below work independently while the app is running.")
+                Text("Remote push notifications require an APNs provider. Local alerts work independently while the app is running.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

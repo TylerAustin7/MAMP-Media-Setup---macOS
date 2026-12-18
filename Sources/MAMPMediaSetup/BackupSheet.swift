@@ -72,6 +72,8 @@ struct BackupSheet: View {
                     .foregroundStyle(pickerError != nil || model.didFail ? .red : .secondary)
                     .textSelection(.enabled)
                     .lineLimit(4)
+                    .truncationMode(.head)
+                    .help(message)
             }
             HStack {
                 if model.busy { ProgressView().controlSize(.small) }
@@ -79,20 +81,23 @@ struct BackupSheet: View {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item]) }
                 }
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-                if page == .backup {
+                if model.canCancel {
+                    Button("Cancel Operation") { model.cancelTransfer() }.keyboardShortcut(.cancelAction)
+                } else if !model.busy {
+                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                if !model.busy && page == .backup {
                     Button("Save ZIP…", action: startBackup)
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .disabled((files.isEmpty && selectedSchemas.isEmpty) || (savingLogin && !validLoginPassword))
-                } else {
+                } else if !model.busy {
                     Button("Restore Selected Item") { confirmRestore = true }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .disabled(!canRestore)
                 }
             }
-            .disabled(model.busy)
         }
         .frame(width: 735, height: 645)
         .padding(22)
@@ -104,6 +109,7 @@ struct BackupSheet: View {
             selectRestoreItem(model.manifest?.items.first?.id)
         }
         .onDisappear {
+            model.undoLogin()
             model.database.password = ""
             model.database.clearConnection()
         }
@@ -117,6 +123,7 @@ struct BackupSheet: View {
             phpVersion = defaultsByEdition[edition] ?? phpVersions.first ?? ""
         }
         .onChange(of: page) { _, _ in
+            model.undoLogin()
             unlockPassphrase = ""
             includeLogin = false
             resetFeedback()
@@ -147,6 +154,7 @@ struct BackupSheet: View {
         .confirmationDialog("Restore \(currentItem?.name ?? "selected item")?",
                             isPresented: $confirmRestore, titleVisibility: .visible) {
             Button(replace ? "Restore and Replace" : "Restore", role: replace ? .destructive : nil) { startRestore() }
+            Button("Cancel", role: .cancel) { model.undoLogin() }
         } message: {
             Text(confirmationDetails)
         }
@@ -340,7 +348,10 @@ struct BackupSheet: View {
                 SecureField("Password", text: $db.password)
                 Button(db.connected ? "Refresh Databases" : "Connect") {
                     selectedSchemas = []
-                    Task { await db.connect() }
+                    Task {
+                        await db.connect()
+                        if db.didFail { model.undoLogin() }
+                    }
                 }
                 .disabled(db.username.isEmpty)
             }
@@ -436,6 +447,7 @@ struct BackupSheet: View {
 
     private func selectRestoreItem(_ itemID: UUID?) {
         if currentItem?.login != nil, selectedItem != itemID {
+            model.undoLogin()
             model.database.password = ""
             model.database.clearConnection()
         }
@@ -479,7 +491,7 @@ struct BackupSheet: View {
         let passphrase = savingLogin ? loginPassphrase : nil
         Task {
             await model.backup(to: url, files: files, databases: schemas, loginPassphrase: passphrase)
-            if !model.didFail { includeLogin = false }
+            includeLogin = false
         }
     }
 

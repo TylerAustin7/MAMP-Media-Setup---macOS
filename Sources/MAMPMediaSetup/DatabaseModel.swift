@@ -211,6 +211,15 @@ final class DatabaseModel {
     private(set) var status = ""
     private(set) var output = ""
     private(set) var busy = false
+    private var transfer: TransferControl?
+    private(set) var wasCanceled = false
+    var canCancel: Bool { transfer != nil }
+
+    func cancelTransfer() {
+        if transfer?.cancel() == true {
+            status = "Canceling after the current database step…"
+        }
+    }
     private(set) var didFail = false
     private var catalogConnection: [String]?
     private var connectionRevision = 0
@@ -326,12 +335,30 @@ final class DatabaseModel {
 
     @discardableResult
     func perform(_ action: DatabaseAction) async -> Bool {
+        guard !busy else { return false }
+        let nested = TransferControl.current != nil
+        let control = TransferControl.current ?? TransferControl()
+        transfer = control
+        wasCanceled = false
+        defer { transfer = nil }
+        return await withTaskCancellationHandler {
+            await TransferControl.$current.withValue(control) { await execute(action, nested: nested) }
+        } onCancel: {
+            control.cancel()
+        }
+    }
+
+    private func execute(_ action: DatabaseAction, nested: Bool) async -> Bool {
         let destination = transferConnection
         guard !busy else { return false }
         defer {
             if notifyOperations {
                 let notice: ActivityNotice = action.needsDestinationConnection ? .restores : .backups
-                notice.finished(action.verb, failed: didFail)
+                if wasCanceled {
+                    notice.post("Operation canceled", body: status)
+                } else {
+                    notice.finished(action.verb, failed: didFail)
+                }
             }
         }
         guard !action.needsDestinationConnection || destination != nil else {
@@ -346,9 +373,10 @@ final class DatabaseModel {
         output = ""
         defer { busy = false }
         do {
+            try transfer?.check()
             switch action {
             case let .export(source, url):
-                try await export(source, to: url)
+                try await export(source, to: url, nested: nested)
             case let .restore(target, source, sync, options):
                 guard let destination else { return false }
                 try await restore(target, from: source, using: destination, sync: sync, options: options)
@@ -357,6 +385,10 @@ final class DatabaseModel {
                 try await runDatabase(["revert"] + destination.arguments + [snapshot.id], input: destination.passwordLine)
             }
             status = "Database operation complete."
+        } catch is CancellationError {
+            wasCanceled = true
+            status = "Canceled. No destination changes were kept."
+            append(status)
         } catch {
             didFail = true
             status = "Operation stopped. Review the details below."
@@ -366,7 +398,7 @@ final class DatabaseModel {
             if (try? await queryCatalog(with: destination.arguments)) == nil { clearConnection() }
             await refreshHistory()
         }
-        return !didFail
+        return !didFail && !wasCanceled
     }
 
     private func restore(_ target: DatabaseDestination, from source: DatabaseSource,
@@ -402,7 +434,7 @@ final class DatabaseModel {
         try await runDatabase(command, input: connection.passwordLine)
     }
 
-    private func export(_ source: DatabaseSource, to destination: URL) async throws {
+    private func export(_ source: DatabaseSource, to destination: URL, nested: Bool) async throws {
         let parent = destination.deletingLastPathComponent()
         let accessing = parent.startAccessingSecurityScopedResource()
         defer { if accessing { parent.stopAccessingSecurityScopedResource() } }
@@ -410,6 +442,8 @@ final class DatabaseModel {
         defer { try? FileManager.default.removeItem(at: directory) }
         let staged = directory.appendingPathComponent("export.sql")
         try await createExport(of: source, at: staged)
+        // ZIP backups still have to encrypt the login and verify the archive.
+        if nested { try transfer?.check() } else { try transfer?.commit() }
         // Moving within the output directory keeps a partial dump out of the requested destination.
         try FileManager.default.moveItem(at: staged, to: destination)
         append("Saved \(destination.path).")
@@ -446,9 +480,21 @@ final class DatabaseModel {
     }
 
     private func runDatabase(_ command: [String], input: String) async throws {
-        let code = try await SetupProcess.runScript("database", command, input: input) { [weak self] line in
+        try transfer?.check()
+        let writes = command.first == "restore" || command.first == "revert"
+        let directory = writes ? try BackupArchive.temporaryFolder() : nil
+        let decision = directory?.appendingPathComponent("decision")
+        defer {
+            if let directory {
+                transfer?.endSQL()
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+        if let decision { try transfer?.beginSQL(at: decision) }
+        let code = try await SetupProcess.runScript("database", command, input: input, transferDecision: decision) { [weak self] line in
             self?.append(line)
         }
+        if writes && code == 125 { throw CancellationError() }
         if code != 0 { throw SetupProcess.Failure.command("MySQL operation exited with status \(code).") }
     }
 

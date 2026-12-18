@@ -90,6 +90,8 @@ enum PHPRestoreSettings {
         defer { try? manager.removeItem(at: stage) }
         let original = Data(baseline.utf8)
         try original.write(to: backup, options: .withoutOverwriting)
+        var published = false
+        defer { if !published { try? manager.removeItem(at: backup) } }
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
         let mode = (try manager.attributesOfItem(atPath: paths.source.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
         try Data(updated.utf8).write(to: stage, options: .withoutOverwriting)
@@ -101,9 +103,11 @@ enum PHPRestoreSettings {
         }
         // A new PRO template may have been saved since the last existence check.
         let flags = paths.source == target ? UInt32(0) : UInt32(RENAME_EXCL)
+        try TransferControl.current?.commit()
         guard renamex_np(stage.path, target.path, flags) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        published = true
         return (settings.count, backup)
     }
 

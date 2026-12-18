@@ -167,8 +167,8 @@ struct DatabaseDialog: View {
             Button(action.verb, role: .destructive) {
                 let oldDestination = destination
                 Task {
-                    await model.perform(action)
-                    if !model.didFail, let oldDestination,
+                    let completed = await model.perform(action)
+                    if completed, let oldDestination,
                        let schema = model.schemas.first(where: { $0.name == oldDestination.name }) {
                         destination = DatabaseDestination(schema: schema)
                     }
@@ -711,9 +711,11 @@ struct DatabaseDialog: View {
                 .padding(.top, 10)
             }
             HStack {
-                Button(model.busy ? "Working…" : "Cancel") { dismiss() }
+                Button(model.canCancel ? "Cancel Operation" : model.busy ? "Working…" : "Cancel") {
+                    if model.canCancel { model.cancelTransfer() } else { dismiss() }
+                }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(model.busy)
+                    .disabled(model.busy && !model.canCancel)
                 Spacer()
                 if mode == .restore {
                     Button("Open Sync Database…") { mode = .sync }

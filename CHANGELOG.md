@@ -2,6 +2,9 @@
 
 ## Unreleased · 2026-12-18
 
+- Cancel backup, restore, sync and revert operations at safe checkpoints. Keep incomplete archives private and recover the previous MySQL destination if cancellation occurs after writing begins.
+- Restore earlier login fields when an archive login is abandoned or a restore fails. Verify database recovery and account access on isolated MySQL 5.7 and 8.0 servers.
+- Add a standalone APNs sender with offline signing tests and explain the provider requirement in notification settings.
 - Keep ZIP backups outside selected source folders, including destinations reached through a symbolic link.
 - Follow changed PHP defaults on refresh when the previous default was selected. Recheck MAMP PRO templates during PHP restore to protect unsaved edits and reject linked template folders.
 - Clear a previously unlocked password on a failed retry, discard stale MySQL catalog results, and verify restored objects using the exact database name.

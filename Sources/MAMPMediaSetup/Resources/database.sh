@@ -70,6 +70,7 @@ unset MYSQL_PWD MYSQL_GROUP_SUFFIX MYSQL_HOME
 scratch=""
 scratch_user=""
 active_user=""
+load_started=no
 pending_snapshot=""
 cleanup() {
     local status=$?
@@ -81,6 +82,9 @@ cleanup() {
     if [[ -n "$scratch_user" ]]; then
         query "DROP USER IF EXISTS '$scratch_user'@'$account_host'" >/dev/null 2>&1 ||
             say "The temporary import account $scratch_user needs cleanup."
+    fi
+    if [[ -n "$active_user" && "$load_started" == no ]]; then
+        if query "DROP USER IF EXISTS '$active_user'@'$account_host'" >/dev/null 2>&1; then active_user=""; fi
     fi
     if [[ -n "$active_user" ]]; then
         query "ALTER USER '$active_user'@'$account_host' ACCOUNT LOCK" >/dev/null 2>&1 ||
@@ -302,6 +306,25 @@ verify_snapshot_payload() {
     esac
 }
 
+check_cancellation() {
+    if [[ -n "${MMS_TRANSFER_DECISION:-}" && -d "$MMS_TRANSFER_DECISION" ]]; then
+        say "Canceled before writing. The destination has not been changed."
+        exit 125
+    fi
+}
+
+finish_transfer() {
+    [[ -n "${MMS_TRANSFER_DECISION:-}" ]] || return 0
+    # The app and this process compete for the same directory in a private folder.
+    if ! /bin/mkdir "$MMS_TRANSFER_DECISION" 2>/dev/null; then
+        if [[ -d "$MMS_TRANSFER_DECISION" ]]; then
+            recover_operation "$target" "$snapshot_folder" canceled
+        fi
+        say "Could not confirm the transfer. Restoring the previous state."
+        recover_operation "$target" "$snapshot_folder"
+    fi
+}
+
 recover_operation() {
     local schema="$1" folder="$2" id saved_server saved_schema state cs co created kind digest extra
     [[ -f "$folder/snapshot.tsv" && ! -L "$folder/snapshot.tsv" ]] ||
@@ -321,11 +344,16 @@ recover_operation() {
         if [[ -n "$active_user" ]] && query "DROP USER '$active_user'@'$account_host'"; then
             active_user=""
         fi
+        if [[ "${3:-}" == canceled ]]; then
+            say "Canceled. The previous destination was restored."
+            exit 125
+        fi
         fail "The operation stopped and the previous destination was restored."
     fi
     fail "Automatic recovery failed. Use Revert Restore with the saved point for $schema after MySQL is available."
 }
 
+check_cancellation
 if [[ "$action" == revert ]]; then
     [[ $# -eq 1 && "$1" =~ ^[a-f0-9-]{36}$ ]] || fail "Select a saved restore point."
     folder="$store/$1"
@@ -342,10 +370,12 @@ if [[ "$action" == revert ]]; then
     fi
     snapshot "$target" revert "$current"
     confirm_destination "$target" "$current"
+    check_cancellation
     say "Reverting $target."
     if ! import_snapshot "$target" "$state" "$cs" "$co" "$folder"; then
         recover_operation "$target" "$snapshot_folder"
     fi
+    finish_transfer
     say "Reverted $target. Its previous state is available in Revert Restore."
     exit 0
 fi
@@ -436,10 +466,13 @@ scratch=""
 query "DROP USER '$scratch_user'@'$account_host'"
 scratch_user=""
 
+check_cancellation
 confirm_destination "$target" "$current"
 snapshot "$target" "$operation" "$current"
+check_cancellation
 use_scoped_account "$target" "mms_load_$nonce" "$work/load.cnf"
 confirm_destination "$target" "$current"
+check_cancellation
 say "Writing $target."
 if [[ -n "$current" ]] && ! query "DROP DATABASE $(identifier "$target")"; then
     fail "The destination could not be removed. Its backup is available in Revert Restore."
@@ -450,14 +483,14 @@ if ! create_database "$target" "$cs" "$co"; then
     fi
     fail "MySQL could not create the destination. Your saved restore point is available."
 fi
+load_started=yes
 if ! import_scoped "$target" "$hint" "$dump" "$active_user" "$work/load.cnf"; then
     recover_operation "$target" "$snapshot_folder"
 fi
-confirmed="$(schema_info "$target")" ||
-    fail "The SQL import completed, but MySQL could not confirm the destination. Reconnect to check it. Your saved restore point is available."
+confirmed="$(schema_info "$target")" || recover_operation "$target" "$snapshot_folder"
 [[ -n "$confirmed" ]] || recover_operation "$target" "$snapshot_folder"
 object_inventory "${confirmed%%$'\t'*}" > "$work/loaded-objects" ||
-    fail "Could not confirm the imported objects. Check the destination before retrying. Your saved restore point is available."
+    recover_operation "$target" "$snapshot_folder"
 if ! /usr/bin/cmp -s "$work/staged-objects" "$work/loaded-objects"; then
     say "The restored objects differ from the staging check."
     recover_operation "$target" "$snapshot_folder"
@@ -467,11 +500,13 @@ definer="'$active_user@$account_host'"
 objects="$(query "SELECT (SELECT COUNT(*) FROM information_schema.VIEWS WHERE DEFINER=$definer)
     + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE DEFINER=$definer)
     + (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE DEFINER=$definer)
-    + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE DEFINER=$definer)")"
+    + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE DEFINER=$definer)")" ||
+    recover_operation "$target" "$snapshot_folder"
+finish_transfer
 if [[ "$objects" == 0 ]]; then
-    query "DROP USER '$active_user'@'$account_host'"
+    query "DROP USER '$active_user'@'$account_host'" || recover_operation "$target" "$snapshot_folder"
 else
-    query "ALTER USER '$active_user'@'$account_host' ACCOUNT LOCK"
+    query "ALTER USER '$active_user'@'$account_host' ACCOUNT LOCK" || recover_operation "$target" "$snapshot_folder"
 fi
 active_user=""
 say "Finished $target. A revert point is available in the Database menu."

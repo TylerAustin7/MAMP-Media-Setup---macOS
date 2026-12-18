@@ -167,8 +167,17 @@ enum SystemTLS {
 }
 
 enum TLSProcess {
+    // Bound syntax checks only. An interactive authorization prompt or a large
+    // archive operation must not inherit the configuration validation timeout.
     @discardableResult
-    static func run(_ command: String, _ arguments: [String]) throws -> String {
+    static func validate(_ command: String, _ arguments: [String], timeout: Int = 30) throws -> String {
+        let alarm = #"alarm shift; exec @ARGV or die "Cannot start validator: $!\n";"#
+        return try run("/usr/bin/perl", ["-e", alarm, String(timeout), command] + arguments,
+                       validationTimeout: timeout)
+    }
+
+    @discardableResult
+    static func run(_ command: String, _ arguments: [String], validationTimeout: Int? = nil) throws -> String {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: command)
@@ -181,6 +190,9 @@ enum TLSProcess {
         pipe.fileHandleForWriting.closeFile()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
+        if let validationTimeout, process.terminationReason == .uncaughtSignal, process.terminationStatus == SIGALRM {
+            throw SSLService.Failure("Web server configuration validation timed out after \(validationTimeout) seconds.")
+        }
         let output = String(decoding: data.suffix(8192), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard process.terminationStatus == 0 else {

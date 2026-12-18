@@ -2,6 +2,34 @@
 
 ## Unreleased · 2026-12-18
 
+- Check for foreign keys from other databases before replacing or reverting a MySQL database. Preserve relationships within the destination and distinguish database names that differ by an accent.
+- Postpone Sparkle relaunch requests during active transfers and configuration changes. Recheck local alert preferences and remote push consent before showing foreground notifications.
+- Keep scheduled database operations from overlapping backups. Report skipped SQL exports under backup notifications and preserve the result of any transfer already running.
+- Extract selected ZIP files directly into private restore staging and verify each file before replacement. Check the destination before extraction and allow cancellation while opening large backup indexes.
+- Verify MAMP upload time limits with the selected PHP-CGI runtime. Check required configuration files before installing tools and reject unsaved MAMP PRO settings during inspection.
+- Recheck unchanged configuration files and newly installed settings before reporting success. Roll back from private originals even if someone edits the visible backup.
+- Clear stale inspection results when the target changes and ignore invalid or duplicate discovery entries. Use the newest installed PHP when a single edition has no recognized default.
+- Keep an independent recovery copy for active database transfers so editing a saved restore point cannot prevent automatic rollback. Verify the saved copy before changing the destination.
+- Show the destination server and account when reviewing database operations. Recheck the selected connection before writes and prevent a refresh from reusing changed credentials on the old endpoint.
+- Preserve Apache and nginx line endings during HTTPS setup and removal. Reject edits to staged configurations and use the original in-memory configuration for automatic rollback.
+- Recheck existing XenForo rewrite rules during installation, reject incomplete rewrite sections and avoid duplicate directory rules in Windows-formatted MAMP PRO templates.
+- Recheck standard PHP settings and MAMP PRO templates before saving a ZIP. Verify the selected archive index before filling saved MySQL credentials and preserve the previous login when switching items.
+- Confirm the full restore destination and reset replacement permission when it changes. Check the restored folder again before registering a site with MAMP PRO.
+- Keep higher PHP upload limits and unlimited POST settings. Report global PHP settings separately from site overrides and roll back standard MAMP setup when PHP loads the wrong configuration or disables uploads.
+- Keep database selections distinct when names look identical but have different UTF-8 encodings. Stop backup if a selected database disappears and clear stale connections when MAMP installations become unavailable.
+- Preserve quoted Apache FastCGI paths when adding FFmpeg. Handle empty PHP directory restrictions and skip the PATH hook when PHP disables environment access.
+- Restore the PHP upload switch while preserving local comments, line endings and per-site settings. Recheck pending MAMP PRO template edits before publishing and limit Apache validation to 30 seconds.
+- Restore large quoted MySQL values without losing later schema references. Preserve table names in three-part column references and reject unfinished quoted values and comments.
+- Recheck the selected backup item before publishing a restore, including empty sites. Stop if a different archive has replaced the one you opened.
+- Back up the current MAMP PRO PHP template and block unsaved template changes. Check the selected MySQL schemas and connection before exporting.
+- Verify MAMP and MAMP PRO bundle identifiers and executables during discovery. Skip incomplete PHP toolchains and refresh the default PHP selection for Both.
+- Use the selected source account for database sync even when both accounts connect to the same server. Stop MySQL clients from reconnecting during an interrupted transfer.
+- Match SQL export filenames to their compression format and reject empty, mislabeled, or damaged gzip copies before publication.
+- Preserve decimal values when restoring a dump from a database with a numeric name.
+- Recheck the selected database restore point before reverting and import a verified private copy. Reject changed records and damaged SQL before replacing data.
+- Keep higher PHP memory and timeout limits and custom form field limits during upload setup. Recognize nginx HTTP blocks with the opening brace on a separate line.
+- Check MAMP PRO template paths and unsaved edits during friendly URL setup. Preserve nested XenForo rules and stop when a merge is ambiguous.
+- Limit Apache and nginx configuration checks in SSL Manager and friendly URL setup to 30 seconds.
 - Cancel backup, restore, sync and revert operations at safe checkpoints. Keep incomplete archives private and recover the previous MySQL destination if cancellation occurs after writing begins.
 - Restore earlier login fields when an archive login is abandoned or a restore fails. Verify database recovery and account access on isolated MySQL 5.7 and 8.0 servers.
 - Add a standalone APNs sender with offline signing tests and explain the provider requirement in notification settings.

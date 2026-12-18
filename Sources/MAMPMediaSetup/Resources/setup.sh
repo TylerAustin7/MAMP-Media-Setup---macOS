@@ -32,7 +32,7 @@ if [[ "$action" == list ]]; then
     done
     for directory in "$mamp"/bin/php/php[0-9]*; do
         name="${directory##*/php}"
-        if [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -x "$directory/bin/php" ]]; then
+        if [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && mamp_php_available "$directory"; then
             printf 'php\t%s\n' "$name"
         fi
     done
@@ -47,7 +47,7 @@ case "$edition" in
 esac
 php_root="$mamp/bin/php/php$version"
 php="$php_root/bin/php"
-[[ -x "$php" && -x "$php_root/bin/php-config" ]] || fail "PHP $version is missing from MAMP."
+mamp_php_available "$php_root" || fail "PHP $version is missing or incomplete in MAMP."
 php_version="$("$php" -n -r 'echo PHP_VERSION;')"
 [[ "$php_version" == "$version" ]] || fail "The installed PHP reports $php_version, but its folder is labeled $version."
 ext="$("$php_root/bin/php-config" --extension-dir)"
@@ -87,13 +87,33 @@ find_ffmpeg() {
     return 1
 }
 
+check_pro_templates() {
+    local name
+    [[ ! -L "$pro_data" && ! -L "$pro_templates" && ! -L "$pro_data/templates-unsaved" ]] ||
+        { say "MAMP PRO template folders must be real directories."; return 1; }
+    for name in "php$version.ini.temp" httpd.conf.temp nginx.conf.temp; do
+        [[ "${upload:-no}" == yes || "$name" == "php$version.ini.temp" ]] || continue
+        [[ ! -L "$pro_templates/$name" && ( ! -e "$pro_templates/$name" || -f "$pro_templates/$name" ) ]] ||
+            { say "Choose a regular MAMP PRO template for $name."; return 1; }
+        [[ ! -e "$pro_data/templates-unsaved/$name" && ! -L "$pro_data/templates-unsaved/$name" ]] ||
+            { say "Save the open MAMP PRO template $name, then try again."; return 1; }
+    done
+    return 0
+}
+
 inspect_ini() {
     local file="$1"
-    if [[ -f "$file" ]]; then
-        /usr/bin/grep -Ei '^[[:blank:]]*(upload_max_filesize|post_max_size|memory_limit|max_input_time|max_execution_time|auto_prepend_file)[[:blank:]]*=' "$file" || true
-        /usr/bin/grep -E '^[[:blank:]]*extension[[:blank:]]*=[[:blank:]]*(gmp|imagick)(\.so)?([[:blank:]]|$)' "$file" || true
+    if [[ -f "$file" && -r "$file" && ! -L "$file" ]]; then
+        /usr/bin/perl -ne '
+            if (/^[ \t]*\[(?:PATH|HOST)[ \t]*=/i) {
+                print "Per-site overrides follow. Only global settings are shown.\n";
+                last;
+            }
+            print if /^[ \t]*(?:file_uploads|upload_max_filesize|post_max_size|memory_limit|max_input_time|max_execution_time|auto_prepend_file)[ \t]*=/i
+                || /^[ \t]*extension[ \t]*=[ \t]*["\x27]?(?:[^;\n"\x27]*\/)?(?:gmp|imagick)(?:\.so)?["\x27]?[ \t]*(?:;|$)/i;
+        ' "$file"
     else
-        say "The settings file has not been created yet."
+        fail "The PHP settings file is missing, linked, or unreadable: $file"
     fi
 }
 
@@ -123,6 +143,7 @@ if [[ "$action" == inspect ]]; then
     fi
     if [[ "$edition" != mamp ]]; then
         say ""; say "MAMP PRO PHP template"
+        check_pro_templates || exit 1
         if [[ -f "$pro_ini" ]]; then
             inspect_ini "$pro_ini"
         else
@@ -237,30 +258,67 @@ if [[ "$action" == build-check ]]; then
     exit 0
 fi
 
-check_pro_templates() {
-    local name
-    [[ ! -L "$pro_data" && ! -L "$pro_templates" ]] ||
-        { say "MAMP PRO template folders must be real directories."; return 1; }
-    for name in "php$version.ini.temp" httpd.conf.temp nginx.conf.temp; do
-        [[ "$upload" == yes || "$name" == "php$version.ini.temp" ]] || continue
-        [[ ! -e "$pro_data/templates-unsaved/$name" ]] ||
-            { say "Save the open MAMP PRO template $name, then apply again."; return 1; }
-    done
-    return 0
+require_config() {
+    [[ -f "$1" && -r "$1" && ! -L "$1" ]] ||
+        fail "The configuration file is missing, linked, or unreadable: $1"
 }
-if [[ "$edition" != mamp ]]; then check_pro_templates || exit 1; fi
+
+# Check configuration inputs before building modules or installing Homebrew tools.
+if [[ "$edition" != pro ]]; then
+    require_config "$standard_ini"
+    if [[ "$upload" == yes ]]; then
+        [[ -f "$php_root/bin/php-cgi" && -x "$php_root/bin/php-cgi" ]] ||
+            fail "PHP $version is missing php-cgi. Reinstall this PHP version in MAMP to verify upload settings."
+    fi
+    if [[ "$upload" == yes || "$want_ffmpeg" == yes ]]; then require_config "$standard_apache"; fi
+    if [[ "$upload" == yes && ( -e "$standard_nginx" || -L "$standard_nginx" || -x "$mamp/Library/sbin/nginx" ) ]]; then
+        require_config "$standard_nginx"
+    fi
+fi
+if [[ "$edition" != mamp ]]; then
+    check_pro_templates || exit 1
+    php_template="$pro_ini"
+    [[ -f "$php_template" ]] || php_template="$php_root/conf/php.ini.temp"
+    require_config "$php_template"
+    if [[ "$upload" == yes ]]; then
+        apache_template="$pro_apache"
+        [[ -f "$apache_template" ]] || apache_template="$pro/Contents/Resources/httpd.conf"
+        nginx_template="$pro_nginx"
+        [[ -f "$nginx_template" ]] || nginx_template="$pro/Contents/Resources/nginx.conf"
+        require_config "$apache_template"
+        require_config "$nginx_template"
+    fi
+fi
 
 staged=()
 targets=()
 existing=()
 backups=()
+watched=()
+watch_file() {
+    local index="${#watched[@]}"
+    /bin/cp -p "$2" "$work/watch.$index"
+    watched+=("$1")
+}
+
+check_watched() {
+    local i file
+    if [[ "$edition" != mamp ]]; then check_pro_templates || return 1; fi
+    for (( i=0; i<${#watched[@]}; i++ )); do
+        file="${watched[i]}"
+        [[ -f "$file" && ! -L "$file" ]] && /usr/bin/cmp -s "$file" "$work/watch.$i" ||
+            { say "$file changed during setup. Review the settings and try again."; return 1; }
+    done
+    return 0
+}
+
 stage_file() {
     local kind="$1" source="$2" target="$3"
     shift 3
     local index="${#targets[@]}" next baseline
     next="$work/staged.$index"
     baseline="$work/config-input.$index"
-    [[ -f "$source" && ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] ||
+    [[ -f "$source" && ! -L "$source" && ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] ||
         fail "Cannot safely read or replace $target."
     if [[ "$source" == "$target" ]]; then
         /bin/cp -p "$source" "$baseline"
@@ -268,12 +326,16 @@ stage_file() {
         [[ ! -L "$target" ]] && /usr/bin/cmp -s "$target" "$baseline" ||
             fail "$target changed during setup. Run setup again."
         if /usr/bin/cmp -s "$baseline" "$next"; then
+            watch_file "$target" "$baseline"
             /bin/rm -f "$baseline"
             return 0
         fi
     else
         [[ ! -e "$target" ]] || fail "$target was created while setup was preparing it."
-        /usr/bin/perl "$resources/config.pl" "$kind" "$source" "$next" "$@"
+        # Generate a new PRO template from the same snapshot we recheck.
+        local snapshot="$work/watch.${#watched[@]}"
+        watch_file "$source" "$source"
+        /usr/bin/perl "$resources/config.pl" "$kind" "$snapshot" "$next" "$@"
         [[ ! -e "$target" && ! -L "$target" ]] || fail "$target was created while setup was preparing it."
     fi
     queue_file "$next" "$target" "$baseline"
@@ -348,10 +410,11 @@ if [[ "$want_ffmpeg" == yes ]]; then
     [[ -d "$hook_dir" && ! -L "$hook_dir" && -O "$hook_dir" && "$(stat -f %Lp "$hook_dir")" == 755 ]] ||
         fail "Unexpected permissions on the shared PHP support folder: $hook_dir"
     hook="$hook_dir/media-path.php"
+    [[ ! -L "$hook" ]] || fail "The PHP support file must not be a symbolic link: $hook"
     cat > "$work/media-path.php" <<PHP
 <?php
 (static function (): void {
-    if (!function_exists('putenv')) {
+    if (!function_exists('putenv') || !function_exists('getenv')) {
         return;
     }
     \$directory = '$media_bin';
@@ -364,6 +427,8 @@ PHP
     "$php" -n -l "$work/media-path.php"
     if [[ ! -f "$hook" ]] || ! /usr/bin/cmp -s "$work/media-path.php" "$hook"; then
         queue_file "$work/media-path.php" "$hook"
+    else
+        watch_file "$hook" "$work/media-path.php"
     fi
 fi
 
@@ -382,12 +447,6 @@ if [[ "$edition" != mamp ]]; then
     check_pro_templates || exit 1
     /bin/mkdir -p "$pro_templates"
     check_pro_templates || exit 1
-    php_template="$pro_ini"
-    [[ -f "$php_template" ]] || php_template="$php_root/conf/php.ini.temp"
-    apache_template="$pro_apache"
-    [[ -f "$apache_template" ]] || apache_template="$pro/Contents/Resources/httpd.conf"
-    nginx_template="$pro_nginx"
-    [[ -f "$nginx_template" ]] || nginx_template="$pro/Contents/Resources/nginx.conf"
     if [[ "$upload" == yes || "$want_gmp" == yes || "$want_imagick" == yes || -n "$hook" ]]; then
         stage_file php "$php_template" "$pro_ini" "$upload" "$gmp_mode" "$imagick_mode" "$hook"
     fi
@@ -437,7 +496,7 @@ rollback() {
             if [[ "${existing[i]}" == yes ]]; then say "Original backup: ${backups[i]}"; fi
             failed=1
         elif [[ "${existing[i]}" == yes ]]; then
-            restore_saved_file "${targets[i]}" "${backups[i]}" "${staged[i]}" ||
+            restore_saved_file "${targets[i]}" "$work/original.$i" "${staged[i]}" ||
                 { say "Restore from ${backups[i]}"; failed=1; }
         else
             /bin/rm -f "${targets[i]}" || { say "Remove the new file ${targets[i]} before retrying."; failed=1; }
@@ -450,7 +509,9 @@ for (( i=0; i<${#targets[@]}; i++ )); do
     target="${targets[i]}"
     [[ -w "${target%/*}" ]] || fail "This account cannot write ${target%/*}."
     if [[ "$target" == "$standard_apache" ]]; then
-        "$mamp/Library/bin/apachectl" -t -f "${staged[i]}"
+        /usr/bin/perl -e 'alarm 30; exec @ARGV or die "Could not run Apache: $!\n";' \
+            "$mamp/Library/bin/httpd" -t -f "${staged[i]}" ||
+            fail "Apache validation failed or exceeded 30 seconds. No settings were installed."
     elif [[ "$target" == "$standard_nginx" && -x "$mamp/Library/sbin/nginx" ]]; then
         validate_nginx "${staged[i]}" "$target"
     fi
@@ -469,6 +530,7 @@ done
 
 commit() {
     local i target temporary
+    check_watched || return 1
     for (( i=0; i<${#targets[@]}; i++ )); do
         target="${targets[i]}"
         if [[ "$target" == "$pro_templates/"* ]]; then check_pro_templates || return 1; fi
@@ -483,6 +545,10 @@ commit() {
             return 1
         fi
         if ! /bin/cat "${staged[i]}" > "$temporary"; then
+            /bin/rm -f "$temporary"
+            return 1
+        fi
+        if [[ "$target" == "$pro_templates/"* ]] && ! check_pro_templates; then
             /bin/rm -f "$temporary"
             return 1
         fi
@@ -511,18 +577,61 @@ fi
 
 if [[ "$edition" != pro ]]; then
     if ! "$php" -c "$standard_ini" -r '
-        [$upload, $gmp, $imagick] = array_slice($argv, 1);
-        if (($upload === "yes" && (ini_get("upload_max_filesize") !== "2G" || ini_get("post_max_size") !== "2112M"))
+        [$upload, $gmp, $imagick, $ini] = array_slice($argv, 1);
+        // MAMP also ships PHP versions predating ini_parse_quantity().
+        $bytes = static function ($name) {
+            $value = trim(ini_get($name));
+            if (!preg_match("/^([0-9]+)([KMG]?)$/i", $value, $parts)) { return null; }
+            $scale = ["" => 1, "K" => 1024, "M" => 1048576, "G" => 1073741824];
+            return (int)$parts[1] * $scale[strtoupper($parts[2])];
+        };
+        $post = $bytes("post_max_size");
+        if (!php_ini_loaded_file() || realpath(php_ini_loaded_file()) !== realpath($ini)
+            || ($upload === "yes" && (!ini_get("file_uploads") || $bytes("upload_max_filesize") < 2147483648
+                || (trim(ini_get("memory_limit")) !== "-1" && $bytes("memory_limit") < 2415919104)
+                || ($post !== 0 && $post < 2214592512)))
             || ($gmp === "yes" && !extension_loaded("gmp"))
             || ($imagick === "yes" && !extension_loaded("imagick"))) {
             fwrite(STDERR, "The installed MAMP runtime could not verify the selected settings.\n");
             exit(1);
         }
-        echo "Standard MAMP PHP settings passed the runtime check.\n";
-    ' "$upload" "$want_gmp" "$want_imagick"; then
+    ' "$upload" "$want_gmp" "$want_imagick" "$standard_ini"; then
         rollback || fail "MAMP PHP verification failed. Review the files listed above to finish recovery."
         fail "MAMP PHP verification failed. Configuration changes were rolled back."
     fi
+    if [[ "$upload" == yes ]]; then
+        # CLI forces its own timeouts. Check the actual CGI values without
+        # executing the site's prepend or append scripts.
+        if ! result="$("$php_root/bin/php-cgi" -q -c "$standard_ini" -d auto_prepend_file= -d auto_append_file= <<'PHP'
+<?php
+foreach (["max_input_time" => 300, "max_execution_time" => 120] as $name => $minimum) {
+    $value = trim(ini_get($name));
+    if (!preg_match("/^[0-9]+$/", $value) || ((int)$value !== 0 && (int)$value < $minimum)) {
+        exit(1);
+    }
+}
+echo "timeouts verified";
+PHP
+        )" || [[ "$result" != *"timeouts verified" ]]; then
+            rollback || fail "PHP-CGI verification failed. Review the files listed above to finish recovery."
+            fail "PHP-CGI could not verify the upload time limits. Configuration changes were rolled back."
+        fi
+    fi
+    say "Standard MAMP PHP settings passed the runtime check."
+fi
+verify_installation() {
+    local i target
+    check_watched || return 1
+    for (( i=0; i<changed; i++ )); do
+        target="${targets[i]}"
+        [[ -f "$target" && ! -L "$target" ]] && /usr/bin/cmp -s "$target" "${staged[i]}" ||
+            { say "$target changed during verification."; return 1; }
+    done
+    return 0
+}
+if ! verify_installation; then
+    rollback || fail "Setup detected other edits. Review the files listed above to finish recovery."
+    fail "Settings changed during verification. Changes made by setup were rolled back."
 fi
 if (( changed == 0 )); then say "The selected settings are already in place."; fi
 if [[ "$edition" != mamp ]]; then

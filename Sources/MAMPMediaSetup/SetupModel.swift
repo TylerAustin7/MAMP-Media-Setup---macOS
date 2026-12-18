@@ -61,11 +61,16 @@ enum Capability: String, CaseIterable, Identifiable, Hashable, Sendable {
 final class SetupModel {
     var edition: Edition = .both {
         didSet {
-            guard edition != oldValue, edition != .both else { return }
+            guard edition != oldValue else { return }
             if let preferred = defaultsByEdition[edition] { version = preferred }
+            resetTargetFeedback()
         }
     }
-    var version = ""
+    var version = "" {
+        didSet {
+            if version != oldValue { resetTargetFeedback() }
+        }
+    }
     var selected = Set(Capability.allCases)
     private(set) var installedEditions: [Edition] = []
     private(set) var installationVersions: [Edition: String] = [:]
@@ -86,6 +91,13 @@ final class SetupModel {
 
     enum Outcome { case neutral, success, failure }
 
+    private func resetTargetFeedback() {
+        guard !isBusy, didScanInstallations, !installedEditions.isEmpty, !versions.isEmpty else { return }
+        output = ""
+        outcome = .neutral
+        status = "Choose an edition and PHP version."
+    }
+
     var phpPath: String { "/Applications/MAMP/bin/php/php\(version)/bin/php" }
     var editionChoices: [Edition] {
         installedEditions.count == 2 ? Edition.allCases : installedEditions
@@ -104,12 +116,17 @@ final class SetupModel {
             let lines = try await capture(["list"])
             updateInstallations(from: lines)
         } catch {
+            // A failed rescan must not leave the previous installation actionable.
+            updateInstallations(from: "")
+            didScanInstallations = false
             fail(error)
         }
     }
 
     func updateInstallations(from lines: String) {
-        let previousDefault = defaultsByEdition[edition]
+        output = ""
+        let previousDefault = edition == .both ? defaultsByEdition[.mamp] ?? defaultsByEdition[.pro]
+            : defaultsByEdition[edition]
         let followedDefault = previousDefault != nil && previousDefault == version
         var choices: [Edition] = []
         var found: [String] = []
@@ -118,15 +135,22 @@ final class SetupModel {
         for line in lines.split(separator: "\n") {
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
             if fields.count == 3, fields[0] == "installation",
-               let installation = Edition(rawValue: String(fields[1])) {
+               let installation = Edition(rawValue: String(fields[1])), installation != .both {
                 detected[installation] = String(fields[2])
                 continue
             }
             guard fields.count == 2 else { continue }
             switch fields[0] {
             case "edition":
-                if let choice = Edition(rawValue: String(fields[1])) { choices.append(choice) }
-            case "php": found.append(String(fields[1]))
+                if let choice = Edition(rawValue: String(fields[1])), choice != .both, !choices.contains(choice) {
+                    choices.append(choice)
+                }
+            case "php":
+                let value = String(fields[1])
+                if value.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil,
+                   !found.contains(value) {
+                    found.append(value)
+                }
             case "active": defaults[.mamp] = String(fields[1])
             case "pro-active": defaults[.pro] = String(fields[1])
             default: break
@@ -141,8 +165,9 @@ final class SetupModel {
             edition = fallback
         }
         if followedDefault || !versions.contains(version) {
-            version = defaultsByEdition[edition] ?? defaultsByEdition[.mamp]
-                ?? defaultsByEdition[.pro] ?? versions.first ?? ""
+            let preferred = edition == .both ? defaultsByEdition[.mamp] ?? defaultsByEdition[.pro]
+                : defaultsByEdition[edition]
+            version = preferred ?? versions.first ?? ""
         }
         outcome = versions.isEmpty || choices.isEmpty ? .failure : .neutral
         if choices.isEmpty {

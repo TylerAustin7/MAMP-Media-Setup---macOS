@@ -44,6 +44,18 @@ sql 'CREATE DATABASE dést; CREATE TABLE dést.unrelated(id int); INSERT INTO d�
 touch "$root/export.sql"
 run export src "$uuid" "$root/export.sql"
 gzip "$root/export.sql"
+# A separate schema can prevent MySQL from dropping only some of the
+# destination's tables. Reject the operation before touching either schema.
+sql 'ALTER TABLE dest.original ADD PRIMARY KEY (id);
+     CREATE TABLE dest.child (id INT, FOREIGN KEY (id) REFERENCES dest.original(id));
+     INSERT INTO dest.child VALUES (7);
+     CREATE TABLE dést.dependent (id INT, FOREIGN KEY (id) REFERENCES dest.original(id));
+     INSERT INTO dést.dependent VALUES (7)'
+if run restore dest - - file "$root/export.sql.gz" restore replace "$uuid" > "$root/referenced" 2>&1; then exit 1; fi
+grep -q 'foreign key referencing' "$root/referenced"
+[[ "$(sql 'SELECT id FROM dest.child')" == 7 && "$(sql 'SELECT id FROM dést.dependent')" == 7 ]]
+[[ -z "$(bash Sources/MAMPMediaSetup/Resources/database.sh history)" ]]
+sql 'DROP TABLE dést.dependent'
 expected=100
 if [[ "$(sql 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators')" == 1 ]]; then
     # MySQL 8 can forbid scoped accounts from creating triggers. Keep its policy intact.
@@ -61,9 +73,31 @@ run restore dest - - file "$root/export.sql.gz" restore replace "$uuid"
 [[ "$(sql 'SELECT id FROM dest.visible')" == 42 ]]
 sql 'INSERT INTO dest.t VALUES (99)'
 [[ "$(sql 'SELECT MAX(id) FROM dest.visible')" == "$expected" ]]
-point="$(/bin/bash Sources/MAMPMediaSetup/Resources/database.sh history | cut -f1)"
-run revert "$point"
+record="$(/bin/bash Sources/MAMPMediaSetup/Resources/database.sh history)"
+point="${record%%$'\t'*}"
+backup="$HOME/Library/Application Support/MAMP Media Setup/Database Backups/$point"
+printf '%s\n' "${record/dest/src}" > "$backup/snapshot.tsv"
+if run revert "$point" "$record" > "$root/changed" 2>&1; then exit 1; fi
+grep -q 'changed after selection' "$root/changed"
+printf '%s\n' "$record" > "$backup/snapshot.tsv"
+mv "$backup/database.sql" "$backup/original.sql"
+echo 'SELECT 1;' > "$backup/database.sql"
+if run revert "$point" "$record" > "$root/damaged" 2>&1; then exit 1; fi
+grep -q 'integrity check' "$root/damaged"
+[[ "$(sql 'SELECT MAX(id) FROM dest.visible')" == "$expected" ]]
+[[ "$(sql 'SELECT id FROM src.t')" == 42 ]]
+mv "$backup/original.sql" "$backup/database.sql"
+sql 'ALTER TABLE dest.t ADD PRIMARY KEY (id);
+     CREATE TABLE dést.dependent (id INT, FOREIGN KEY (id) REFERENCES dest.t(id));
+     INSERT INTO dést.dependent VALUES (42)'
+if run revert "$point" "$record" > "$root/blocked-revert" 2>&1; then exit 1; fi
+grep -q 'foreign key referencing' "$root/blocked-revert"
+[[ "$(sql 'SELECT id FROM dést.dependent')" == 42 && "$(sql 'SELECT MAX(id) FROM dest.visible')" == "$expected" ]]
+sql 'DROP TABLE dést.dependent'
+run revert "$point" "$record"
 [[ "$(sql 'SELECT id FROM dest.original')" == 7 ]]
+[[ "$(sql 'SELECT id FROM dest.child')" == 7 ]]
+echo 'Verified cross-database foreign key protection and same-database recovery'
 echo '-- no objects' > "$root/empty.sql"
 if run restore dest - - file "$root/empty.sql" restore replace "$uuid"; then exit 1; fi
 [[ "$(sql 'SELECT id FROM dest.original')" == 7 ]]
@@ -92,6 +126,7 @@ for target in dest newdb; do
     mode=new
     if [[ "$target" == dest ]]; then mode=replace; fi
     decision="$root/decision-$target"
+    bash Sources/MAMPMediaSetup/Resources/database.sh history > "$root/before-cancel"
     MMS_TRANSFER_DECISION="$decision" run restore "$target" - - file "$root/cancel.sql" restore "$mode" "$uuid" > "$root/canceled" 2>&1 &
     operation=$!
     for ((i=0;i<300;i++)); do
@@ -100,6 +135,13 @@ for target in dest newdb; do
         sleep .05
     done
     [[ "$i" -lt 300 ]]
+    # Simulate a history edit after replacement starts. Cancellation must
+    # still recover the original bytes, or the original absence of a schema.
+    new_record="$(bash Sources/MAMPMediaSetup/Resources/database.sh history | grep -Fvx -f "$root/before-cancel")"
+    [[ -n "$new_record" && "$new_record" != *$'\n'* ]]
+    saved="$HOME/Library/Application Support/MAMP Media Setup/Database Backups/${new_record%%$'\t'*}"
+    [[ -f "$saved/snapshot.tsv" ]]
+    printf '%s\n' '-- damaged history copy' > "$saved/database.sql"
     mkdir "$decision"
     result=0
     wait "$operation" || result=$?
@@ -109,7 +151,34 @@ for target in dest newdb; do
     [[ "$(sql "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='newdb'")" == 0 ]]
     [[ "$(sql "SELECT COUNT(*) FROM mysql.user WHERE User LIKE 'mms_load_%'")" == "$accounts" ]]
 done
-echo 'Verified cancellation and original MySQL login after destination writes'
+echo 'Verified cancellation and original MySQL login after destination writes and history edits'
+# A long literal must not hide subsequent schema references. A table with
+# the same name as its schema must keep its original name in a view.
+cat > "$root/large.sql" <<'SQL'
+USE `blog`;
+CREATE TABLE `blog`.`blog` (id INT, body LONGTEXT);
+SQL
+perl -e 'print "INSERT INTO \x60blog\x60.\x60blog\x60 VALUES (1, \x27", "X\\n" x 70000, "\x27);\n"' >> "$root/large.sql"
+cat >> "$root/large.sql" <<'SQL'
+INSERT INTO `blog`.`blog` VALUES (2, 'keep `blog`.`blog` and ''quotes''');
+CREATE VIEW `blog`.`summary` AS SELECT `blog`.`blog`.`id` FROM `blog`.`blog`;
+SQL
+run restore migrated - - file "$root/large.sql" restore new "$uuid"
+[[ "$(sql 'SELECT LENGTH(body) FROM migrated.blog WHERE id=1')" == 140000 ]]
+[[ "$(sql 'SELECT body FROM migrated.blog WHERE id=2')" == "keep \`blog\`.\`blog\` and 'quotes'" ]]
+[[ "$(sql 'SELECT SUM(id) FROM migrated.summary')" == 3 ]]
+printf "CREATE TABLE partial(id int);\nINSERT INTO partial VALUES ('broken" > "$root/truncated.sql"
+if run restore dest - - file "$root/truncated.sql" restore replace "$uuid" > "$root/truncated.log" 2>&1; then exit 1; fi
+grep -q 'ended inside a quoted value' "$root/truncated.log"
+[[ "$(sql 'SELECT id FROM dest.original')" == 7 ]]
+cat > "$root/numeric.sql" <<'SQL'
+USE `1`;
+CREATE TABLE `1`.amounts (amount DECIMAL(8,2), note VARCHAR(60));
+INSERT INTO `1`.amounts VALUES (1.23, '1.23 and `1`.amounts'), (-1.50, 'second');
+SQL
+run restore numbers - - file "$root/numeric.sql" restore new "$uuid"
+[[ "$(sql 'SELECT SUM(amount) FROM numbers.amounts')" == -0.27 ]]
+[[ "$(sql 'SELECT note FROM numbers.amounts WHERE amount=1.23')" == '1.23 and `1`.amounts' ]]
 mkdir "$root/early"
 result=0
 MMS_TRANSFER_DECISION="$root/early" run restore copy_db - - schema src sync new "$uuid" > "$root/early.log" 2>&1 || result=$?

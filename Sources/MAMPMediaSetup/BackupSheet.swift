@@ -20,7 +20,7 @@ struct BackupSheet: View {
         rawValue: UserDefaults.standard.string(forKey: "backupLocation") ?? ""
     ) ?? .local
     @State private var files: [BackupInput] = []
-    @State private var selectedSchemas: Set<String> = []
+    @State private var selectedSchemas: Set<DatabaseSchema.ID> = []
     @State private var cloudFolder: URL?
     @State private var restoreParent: URL?
     @State private var selectedItem: UUID?
@@ -116,6 +116,8 @@ struct BackupSheet: View {
         .onChange(of: selectedSchemas) { _, names in
             if names.isEmpty { includeLogin = false }
         }
+        .onChange(of: Data(destinationName.utf8)) { _, _ in replace = false }
+        .onChange(of: restoreParent) { _, _ in replace = false }
         .onChange(of: includeLogin) { _, enabled in
             if !enabled { loginPassphrase = ""; confirmation = "" }
         }
@@ -202,7 +204,7 @@ struct BackupSheet: View {
                     connection
                     if model.database.connected {
                         HStack {
-                            Button("Select All User Databases") { selectedSchemas = Set(userSchemas.map(\.name)) }
+                            Button("Select All User Databases") { selectedSchemas = Set(userSchemas.map(\.id)) }
                                 .disabled(userSchemas.isEmpty)
                             Button("Clear Selection") { selectedSchemas = [] }
                                 .disabled(selectedSchemas.isEmpty)
@@ -210,9 +212,9 @@ struct BackupSheet: View {
                         if !selectedSchemas.isEmpty { loginOptions }
                         ForEach(userSchemas) { schema in
                             Toggle(schema.name, isOn: Binding(get: {
-                                selectedSchemas.contains(schema.name)
+                                selectedSchemas.contains(schema.id)
                             }, set: { isOn in
-                                if isOn { selectedSchemas.insert(schema.name) } else { selectedSchemas.remove(schema.name) }
+                                if isOn { selectedSchemas.insert(schema.id) } else { selectedSchemas.remove(schema.id) }
                             }))
                             .toggleStyle(.checkbox)
                         }
@@ -363,8 +365,13 @@ struct BackupSheet: View {
                     .lineLimit(4)
             }
         }
-        .onChange(of: db.connectionArguments) { _, _ in db.clearConnection(); selectedSchemas = [] }
-        .onChange(of: db.password) { _, _ in db.clearConnection(); selectedSchemas = [] }
+        .onChange(of: db.connectionArguments.map { Data($0.utf8) }) { _, _ in db.clearConnection(); selectedSchemas = [] }
+        .onChange(of: db.connected) { _, connected in
+            if !connected {
+                selectedSchemas = []
+                replace = false
+            }
+        }
     }
 
     private var phpPickers: some View {
@@ -439,8 +446,9 @@ struct BackupSheet: View {
     private func addPHP() {
         do {
             let paths = try PHPRestoreSettings.paths(edition: phpEdition, version: phpVersion)
-            guard !files.contains(where: { $0.kind == .php && $0.source == paths.source }) else { return }
-            files.append(BackupInput(kind: .php, name: "\(phpEdition.title) PHP \(phpVersion)", source: paths.source))
+            guard !files.contains(where: { $0.kind == .php && ($0.proTemplate ?? $0.source) == paths.target }) else { return }
+            files.append(BackupInput(kind: .php, name: "\(phpEdition.title) PHP \(phpVersion)", source: paths.source,
+                                     proTemplate: phpEdition == .pro ? paths.target : nil))
             pickerError = nil
         } catch { pickerError = error.localizedDescription }
     }
@@ -448,8 +456,6 @@ struct BackupSheet: View {
     private func selectRestoreItem(_ itemID: UUID?) {
         if currentItem?.login != nil, selectedItem != itemID {
             model.undoLogin()
-            model.database.password = ""
-            model.database.clearConnection()
         }
         unlockPassphrase = ""
         selectedItem = itemID
@@ -487,7 +493,11 @@ struct BackupSheet: View {
             pickerError = "Choose a new filename to preserve your existing backup."
             return
         }
-        let schemas = userSchemas.filter { selectedSchemas.contains($0.name) }
+        let schemas = userSchemas.filter { selectedSchemas.contains($0.id) }
+        guard schemas.count == selectedSchemas.count, schemas.isEmpty || model.database.connected else {
+            pickerError = "Reconnect to MySQL and review the selected databases before backing up."
+            return
+        }
         let passphrase = savingLogin ? loginPassphrase : nil
         Task {
             await model.backup(to: url, files: files, databases: schemas, loginPassphrase: passphrase)
@@ -507,9 +517,12 @@ struct BackupSheet: View {
     private var confirmationDetails: String {
         switch currentItem?.kind {
         case .site, .extra:
-            return "Restore the verified files into \(destinationName). If replacement is enabled, the current folder is saved beside it."
+            let path = restoreParent?.appendingPathComponent(destinationName).path ?? destinationName
+            return "Restore the verified files into \(path). If replacement is enabled, the current folder is saved beside it."
         case .database:
-            return "Restore into the connected server’s \(destinationName) database. An existing destination is backed up before replacement."
+            let db = model.database
+            let endpoint = db.transport == .socket ? db.socket : "127.0.0.1:\(db.tcpPort)"
+            return "Restore \(destinationName) on \(db.edition.name) at \(endpoint) as \(db.username). An existing destination is backed up before replacement."
         case .php:
             return "Apply portable values to \(phpEdition.title) PHP \(phpVersion). A copy of the current settings is saved first."
         case nil:
@@ -524,11 +537,15 @@ struct BackupSheet: View {
         switch item.kind {
         case .site, .extra:
             guard let parent = restoreParent else { return }
-            Task { await model.restoreFiles(item, to: parent, name: name, replace: replace) }
+            Task { [replace] in await model.restoreFiles(item, to: parent, name: name, replace: replace) }
         case .database:
-            Task { await model.restoreDatabase(item, name: name, replace: replace, useDefaults: useDefaults) }
+            guard let connection = model.database.transferConnection else { return }
+            Task { [replace, useDefaults] in
+                await model.restoreDatabase(item, name: name, replace: replace, useDefaults: useDefaults,
+                                            connection: connection)
+            }
         case .php:
-            Task { await model.restorePHP(item, edition: phpEdition, version: phpVersion) }
+            Task { [phpEdition, phpVersion] in await model.restorePHP(item, edition: phpEdition, version: phpVersion) }
         }
     }
 

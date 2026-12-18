@@ -54,7 +54,12 @@ struct DatabaseSchema: Identifiable, Equatable {
     let name: String
     let encoding: String
     let collation: String
-    var id: String { name }
+    // MySQL can store visually identical names with different UTF-8 bytes.
+    var id: Data { Data(name.utf8) }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.encoding == rhs.encoding && lhs.collation == rhs.collation
+    }
 
     var canRestore: Bool {
         let canonical = name.lowercased()
@@ -82,6 +87,7 @@ struct DatabaseSnapshot: Identifiable {
     let wasPresent: Bool
     let date: Date
     let cause: String
+    let reviewedRecord: String
 }
 
 struct DatabaseDestination: Equatable {
@@ -106,6 +112,14 @@ struct DatabaseTransferConnection: Equatable {
     let arguments: [String]
     let identifier: String
     let passwordLine: String
+
+    // MySQL credentials and socket paths are byte-sensitive. Swift String
+    // equality alone can equate distinct Unicode encodings of a password.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.identifier == rhs.identifier &&
+        lhs.arguments.elementsEqual(rhs.arguments) { $0.utf8.elementsEqual($1.utf8) } &&
+        lhs.passwordLine.utf8.elementsEqual(rhs.passwordLine.utf8)
+    }
 }
 
 struct DatabaseImportOptions: Equatable {
@@ -133,6 +147,12 @@ enum DatabaseSource: Equatable {
         case let .file(url), let .stagedSQL(url): url.lastPathComponent
         case let .schema(name, _): name + ".sql"
         }
+    }
+
+    var isCompressed: Bool { defaultFilename.lowercased().hasSuffix(".sql.gz") }
+
+    func acceptsOutput(_ url: URL) -> Bool {
+        url.lastPathComponent.lowercased().hasSuffix(isCompressed ? ".sql.gz" : ".sql")
     }
 }
 
@@ -180,6 +200,27 @@ enum DatabaseAction: Identifiable {
         if case .export = self { return false }
         return true
     }
+
+    var notice: ActivityNotice { needsDestinationConnection ? .restores : .backups }
+}
+
+struct DatabaseReview {
+    let action: DatabaseAction
+    let destination: DatabaseTransferConnection?
+
+    var details: String {
+        guard action.needsDestinationConnection, let destination, destination.arguments.count == 5 else {
+            return action.details
+        }
+        let args = destination.arguments
+        let endpoint = args[1] == "tcp" ? "127.0.0.1:\(args[2])" : args[2]
+        let edition = DatabaseEdition(rawValue: args[0])?.name ?? args[0]
+        return "\(action.details)\n\nDestination: \(edition) at \(endpoint) as \(args[3])."
+    }
+
+    func matches(_ connection: DatabaseTransferConnection?) -> Bool {
+        !action.needsDestinationConnection || (destination != nil && destination == connection)
+    }
 }
 
 @MainActor
@@ -225,13 +266,22 @@ final class DatabaseModel {
     private var connectionRevision = 0
     private(set) var scheduledTime: Date?
     @ObservationIgnored private var scheduledTask: Task<Void, Never>?
+    @ObservationIgnored var otherOperationInProgress: () -> Bool = { false }
 
     var connectionArguments: [String] {
         [edition.rawValue, transport.rawValue,
          transport == .socket ? socket : tcpPort, username, client.rawValue]
     }
 
-    var connected: Bool { server != nil && catalogConnection == connectionArguments }
+    private func matchesConnection(_ arguments: [String]) -> Bool {
+        availableEditions.contains(edition) &&
+        arguments.elementsEqual(connectionArguments) { $0.utf8.elementsEqual($1.utf8) }
+    }
+
+    var connected: Bool {
+        guard server != nil, let catalogConnection else { return false }
+        return matchesConnection(catalogConnection)
+    }
     var transferConnection: DatabaseTransferConnection? {
         guard connected, let server, let passwordLine = try? credentialInput() else { return nil }
         return DatabaseTransferConnection(arguments: connectionArguments, identifier: server.identifier, passwordLine: passwordLine)
@@ -253,7 +303,11 @@ final class DatabaseModel {
 
     func configureInstallations(_ supported: [Edition]) {
         availableEditions = supported.compactMap { DatabaseEdition(rawValue: $0.rawValue) }
-        if !availableEditions.isEmpty { availableEditions.append(.local) }
+        guard !availableEditions.isEmpty else {
+            clearConnection()
+            return
+        }
+        availableEditions.append(.local)
         if !availableEditions.contains(edition), let available = availableEditions.first {
             chooseEdition(available)
         }
@@ -314,15 +368,22 @@ final class DatabaseModel {
             guard !Task.isCancelled, let self else { return }
             self.scheduledTask = nil
             self.scheduledTime = nil
-            guard !self.busy, !action.needsDestinationConnection || self.transferConnection == destination else {
-                self.didFail = true
-                self.status = "Scheduled sync skipped because the connection changed or another operation is running."
+            guard !self.busy, !self.otherOperationInProgress(),
+                  !action.needsDestinationConnection || self.transferConnection == destination else {
+                let reason = "Scheduled sync skipped because the connection changed or another operation is running."
+                // A skipped timer must not turn the active transfer into a failure.
+                if self.busy {
+                    self.append(reason)
+                } else {
+                    self.didFail = true
+                    self.status = reason
+                }
                 if self.notifyOperations {
-                    ActivityNotice.restores.post("Scheduled sync skipped", body: "Review the connection and schedule in MAMP Media Setup.")
+                    action.notice.post("Scheduled sync skipped", body: "Review the connection and schedule in MAMP Media Setup.")
                 }
                 return
             }
-            await self.perform(action)
+            await self.perform(DatabaseReview(action: action, destination: destination))
         }
     }
 
@@ -335,6 +396,11 @@ final class DatabaseModel {
 
     @discardableResult
     func perform(_ action: DatabaseAction) async -> Bool {
+        await perform(DatabaseReview(action: action, destination: transferConnection))
+    }
+
+    @discardableResult
+    func perform(_ review: DatabaseReview) async -> Bool {
         guard !busy else { return false }
         let nested = TransferControl.current != nil
         let control = TransferControl.current ?? TransferControl()
@@ -342,18 +408,19 @@ final class DatabaseModel {
         wasCanceled = false
         defer { transfer = nil }
         return await withTaskCancellationHandler {
-            await TransferControl.$current.withValue(control) { await execute(action, nested: nested) }
+            await TransferControl.$current.withValue(control) { await execute(review, nested: nested) }
         } onCancel: {
             control.cancel()
         }
     }
 
-    private func execute(_ action: DatabaseAction, nested: Bool) async -> Bool {
-        let destination = transferConnection
+    private func execute(_ review: DatabaseReview, nested: Bool) async -> Bool {
+        let action = review.action
+        let destination = review.destination
         guard !busy else { return false }
         defer {
             if notifyOperations {
-                let notice: ActivityNotice = action.needsDestinationConnection ? .restores : .backups
+                let notice = action.notice
                 if wasCanceled {
                     notice.post("Operation canceled", body: status)
                 } else {
@@ -361,9 +428,9 @@ final class DatabaseModel {
                 }
             }
         }
-        guard !action.needsDestinationConnection || destination != nil else {
+        guard review.matches(transferConnection) else {
             didFail = true
-            status = "Connect to MySQL before running this operation."
+            status = "Reconnect to MySQL and review the destination before running this operation."
             output = status
             return false
         }
@@ -382,7 +449,8 @@ final class DatabaseModel {
                 try await restore(target, from: source, using: destination, sync: sync, options: options)
             case let .revert(snapshot):
                 guard let destination else { return false }
-                try await runDatabase(["revert"] + destination.arguments + [snapshot.id], input: destination.passwordLine)
+                let command = ["revert"] + destination.arguments + [snapshot.id, snapshot.reviewedRecord]
+                try await runDatabase(command, input: destination.passwordLine)
             }
             status = "Database operation complete."
         } catch is CancellationError {
@@ -394,8 +462,13 @@ final class DatabaseModel {
             status = "Operation stopped. Review the details below."
             append(error.localizedDescription)
         }
-        if let destination, action.needsDestinationConnection {
-            if (try? await queryCatalog(with: destination.arguments)) == nil { clearConnection() }
+        if let destination, action.needsDestinationConnection, transferConnection == destination {
+            do {
+                try await queryCatalog(with: destination.arguments, expectedServer: destination.identifier)
+            } catch {
+                clearConnection()
+                append("Reconnect to refresh the database list. \(error.localizedDescription)")
+            }
             await refreshHistory()
         }
         return !didFail && !wasCanceled
@@ -418,7 +491,12 @@ final class DatabaseModel {
         case let .stagedSQL(url):
             sourceArguments = ["staged-sql", url.path]
         case let .schema(name, sourceConnection):
-            if sourceConnection.identifier == connection.identifier {
+            if sourceConnection.identifier == connection.identifier && schemaNamesMatch(name, target.name) {
+                throw SetupProcess.Failure.command("Choose a different destination database.")
+            }
+            // Use the in-server shortcut only when both sides chose the same
+            // login and endpoint. Otherwise export with the source credentials.
+            if sourceConnection == connection {
                 sourceArguments = ["schema", name]
             } else {
                 let directory = try transferDirectory(in: FileManager.default.temporaryDirectory)
@@ -428,6 +506,9 @@ final class DatabaseModel {
                 sourceArguments = ["staged-sql", dump.path]
             }
         }
+        guard transferConnection == connection else {
+            throw SetupProcess.Failure.command("The destination changed during preparation. Reconnect before restoring.")
+        }
         let command = ["restore"] + connection.arguments + [target.name, target.encoding, target.collation]
             + sourceArguments + [sync ? "sync" : "restore", target.exists ? "replace" : "new", connection.identifier]
             + options.arguments
@@ -435,6 +516,11 @@ final class DatabaseModel {
     }
 
     private func export(_ source: DatabaseSource, to destination: URL, nested: Bool) async throws {
+        guard source.acceptsOutput(destination) else {
+            throw SetupProcess.Failure.command(source.isCompressed
+                ? "Choose a .sql.gz output file for this compressed dump."
+                : "Choose a .sql output file for this uncompressed dump.")
+        }
         let parent = destination.deletingLastPathComponent()
         let accessing = parent.startAccessingSecurityScopedResource()
         defer { if accessing { parent.stopAccessingSecurityScopedResource() } }
@@ -468,6 +554,17 @@ final class DatabaseModel {
                 }
                 try FileManager.default.copyItem(at: input, to: staging)
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.path)
+                let file = try FileHandle(forReadingFrom: staging)
+                defer { try? file.close() }
+                guard let header = try file.read(upToCount: 2), !header.isEmpty else {
+                    throw SetupProcess.Failure.command("The SQL dump is empty.")
+                }
+                guard (header == Data([0x1f, 0x8b])) == source.isCompressed else {
+                    throw SetupProcess.Failure.command("The dump’s contents do not match its .sql or .sql.gz filename.")
+                }
+                if source.isCompressed {
+                    try TLSProcess.run("/usr/bin/gzip", ["-t", "--", staging.path])
+                }
             }.value
         case let .schema(name, sourceConnection):
             guard FileManager.default.createFile(atPath: staging.path, contents: nil,
@@ -510,14 +607,17 @@ final class DatabaseModel {
         if output.utf8.count > 48_000 { output = String(output.suffix(24_000)) }
     }
 
-    private func queryCatalog(with arguments: [String]) async throws {
+    private func queryCatalog(with arguments: [String], expectedServer: String? = nil) async throws {
+        guard matchesConnection(arguments) else {
+            throw SetupProcess.Failure.command("The MySQL connection changed. Connect again to refresh the database list.")
+        }
         let revision = connectionRevision
         var result: [String] = []
         let code = try await SetupProcess.runScript(
             "database", ["catalog"] + arguments, input: credentialInput()
         ) { result.append($0) }
         guard code == 0 else { throw SetupProcess.Failure.command(result.joined(separator: "\n")) }
-        guard revision == connectionRevision, arguments == connectionArguments else {
+        guard revision == connectionRevision, matchesConnection(arguments) else {
             throw SetupProcess.Failure.command("The MySQL connection changed. Connect again to refresh the database list.")
         }
         var current: DatabaseServer?
@@ -536,6 +636,9 @@ final class DatabaseModel {
             }
         }
         guard let current else { throw SetupProcess.Failure.command("MySQL did not return a server identity.") }
+        if let expectedServer, current.identifier != expectedServer {
+            throw SetupProcess.Failure.command("The MySQL server changed since this operation began.")
+        }
         server = current
         schemas = loaded
         collations = encodings
@@ -556,9 +659,12 @@ final class DatabaseModel {
         let formatter = ISO8601DateFormatter()
         let code = try await SetupProcess.runScript("database", ["history"]) { line in
             let values = line.components(separatedBy: "\t")
-            guard values.count == 9, let date = formatter.date(from: values[6]) else { return }
+            guard values.count == 9, UUID(uuidString: values[0]) != nil,
+                  ["present", "absent"].contains(values[3]),
+                  let date = formatter.date(from: values[6]) else { return }
             loaded.append(DatabaseSnapshot(id: values[0], server: values[1], name: values[2],
-                                           wasPresent: values[3] == "present", date: date, cause: values[7]))
+                                           wasPresent: values[3] == "present", date: date, cause: values[7],
+                                           reviewedRecord: line))
         }
         guard code == 0 else { throw SetupProcess.Failure.command("The restore point history could not be read.") }
         snapshots = loaded.sorted { $0.date > $1.date }

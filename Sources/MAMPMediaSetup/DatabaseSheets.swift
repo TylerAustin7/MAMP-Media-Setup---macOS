@@ -27,7 +27,7 @@ struct DatabaseDialog: View {
     @State private var filePicker = false
     @State private var newDatabase = false
     @State private var fileError: String?
-    @State private var confirmation: DatabaseAction?
+    @State private var confirmation: DatabaseReview?
 
     private enum SourceMode { case none, database, file, folder }
     private enum TargetMode { case none, database, file, folder }
@@ -85,7 +85,7 @@ struct DatabaseDialog: View {
             guard let outputFolder else { return nil }
             return .export(source, outputFolder.appendingPathComponent(source.defaultFilename))
         case .file:
-            guard let outputFile else { return nil }
+            guard let outputFile, source.acceptsOutput(outputFile) else { return nil }
             return .export(source, outputFile)
         case .none:
             return nil
@@ -115,6 +115,12 @@ struct DatabaseDialog: View {
         .onChange(of: sourceModel.connected) { _, connected in
             if !connected { sourceDatabase = nil }
         }
+        .onChange(of: syncSource?.isCompressed) { _, _ in
+            if let syncSource, let outputFile, !syncSource.acceptsOutput(outputFile) {
+                self.outputFile = nil
+                if targetMode == .file { targetMode = .none }
+            }
+        }
         .onChange(of: model.connected) { _, value in
             if !value {
                 destination = nil
@@ -123,7 +129,7 @@ struct DatabaseDialog: View {
         }
         .onChange(of: model.schemas) { _, schemas in
             if let destination, destination.exists,
-               !schemas.contains(where: { $0.name == destination.name }) {
+               !schemas.contains(where: { $0.name.utf8.elementsEqual(destination.name.utf8) }) {
                 self.destination = nil
             }
         }
@@ -159,24 +165,24 @@ struct DatabaseDialog: View {
             Text(fileError ?? "")
         }
         .confirmationDialog(
-            confirmation?.verb ?? title,
+            confirmation?.action.verb ?? title,
             isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
             titleVisibility: .visible,
             presenting: confirmation
-        ) { action in
-            Button(action.verb, role: .destructive) {
+        ) { review in
+            Button(review.action.verb, role: .destructive) {
                 let oldDestination = destination
                 Task {
-                    let completed = await model.perform(action)
+                    let completed = await model.perform(review)
                     if completed, let oldDestination,
-                       let schema = model.schemas.first(where: { $0.name == oldDestination.name }) {
+                       let schema = model.schema(named: oldDestination.name) {
                         destination = DatabaseDestination(schema: schema)
                     }
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { action in
-            Text(action.details)
+        } message: { review in
+            Text(review.details)
         }
     }
 
@@ -457,12 +463,16 @@ struct DatabaseDialog: View {
         guard let source = syncSource else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = source.defaultFilename
-        panel.allowedContentTypes = source.defaultFilename.lowercased().hasSuffix(".sql.gz")
+        panel.allowedContentTypes = source.isCompressed
             ? [.gzip] : [UTType(filenameExtension: "sql") ?? .plainText]
         panel.canCreateDirectories = true
         panel.prompt = "Choose Output File"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
+            guard source.acceptsOutput(url) else {
+                fileError = source.isCompressed ? "Choose a .sql.gz filename." : "Choose a .sql filename."
+                return
+            }
             outputFile = url
             targetMode = .file
         }
@@ -482,7 +492,10 @@ struct DatabaseDialog: View {
                 }
             } else {
                 DatePicker("Run sync at", selection: $scheduleDate, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                if let action = pendingAction { Text(action.details).foregroundStyle(.secondary) }
+                if let action = pendingAction {
+                    Text(DatabaseReview(action: action, destination: model.transferConnection).details)
+                        .foregroundStyle(.secondary)
+                }
                 Text("Keep MAMP Media Setup and MySQL open. The schedule and connection credentials stay in memory.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -664,7 +677,7 @@ struct DatabaseDialog: View {
                     LazyVStack(spacing: 4) {
                         ForEach(displayed) { schema in
                             DatabaseRow(title: schema.name, detail: nil,
-                                        icon: "cylinder", selected: selected == schema.name) { select(schema) }
+                                        icon: "cylinder", selected: selected?.utf8.elementsEqual(schema.name.utf8) == true) { select(schema) }
                                 .disabled(!schema.canRestore)
                                 .opacity(schema.canRestore ? 1 : 0.53)
                         }
@@ -729,7 +742,7 @@ struct DatabaseDialog: View {
                     .disabled(model.busy || (pendingAction == nil && model.scheduledTime == nil))
                 }
                 Button(mode == .sync ? "Sync Now" : mode == .revert ? "Review Revert…" : "Start Restore…") {
-                    confirmation = pendingAction
+                    confirmation = pendingAction.map { DatabaseReview(action: $0, destination: model.transferConnection) }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(pendingAction == nil)

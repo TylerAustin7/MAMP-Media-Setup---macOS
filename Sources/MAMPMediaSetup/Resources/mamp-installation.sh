@@ -1,13 +1,25 @@
 # Shared by setup.sh and database.sh.
 
+read_mamp_bundle() {
+    local application="$1" expected="$2" info="$1/Contents/Info.plist" executable binary
+    [[ -f "$info" && "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$info" 2>/dev/null)" == "$expected" ]] || return 1
+    executable="$(/usr/bin/plutil -extract CFBundleExecutable raw "$info" 2>/dev/null)" || return 1
+    [[ -n "$executable" && "$executable" != */* ]] || return 1
+    binary="$application/Contents/MacOS/$executable"
+    [[ -f "$binary" && -x "$binary" ]] || return 1
+    /usr/bin/plutil -extract CFBundleShortVersionString raw "$info" 2>/dev/null
+}
+
 mamp_bundle_version() {
-    local application
     case "$1" in
-        mamp) application=/Applications/MAMP/MAMP.app ;;
-        pro) application="/Applications/MAMP PRO.app" ;;
+        mamp) read_mamp_bundle /Applications/MAMP/MAMP.app de.appsolute.MAMP ;;
+        pro) read_mamp_bundle "/Applications/MAMP PRO.app" de.appsolute.mamppro ;;
         *) return 1 ;;
     esac
-    /usr/bin/plutil -extract CFBundleShortVersionString raw "$application/Contents/Info.plist" 2>/dev/null
+}
+
+mamp_php_available() {
+    [[ -f "$1/bin/php" && -x "$1/bin/php" && -f "$1/bin/php-config" && -x "$1/bin/php-config" ]]
 }
 
 mamp_version_supported() {

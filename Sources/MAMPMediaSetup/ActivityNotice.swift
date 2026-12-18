@@ -7,6 +7,13 @@ enum ActivityNotice: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var key: String { "notify.\(rawValue)" }
+    static let remoteKey = "notify.remote"
+
+    static func shouldPresent(remote: Bool, thread: String, defaults: UserDefaults = .standard) -> Bool {
+        if remote { return defaults.bool(forKey: remoteKey) }
+        guard let notice = allCases.first(where: { $0.key == thread }) else { return false }
+        return defaults.bool(forKey: notice.key)
+    }
     var label: String {
         switch self {
         case .updates: String(localized: "notifications.updates", defaultValue: "Software updates")
@@ -18,6 +25,7 @@ enum ActivityNotice: String, CaseIterable, Identifiable {
     func post(_ title: String, body: String, identifier: String = UUID().uuidString) {
         guard UserDefaults.standard.bool(forKey: key), Bundle.main.bundleURL.pathExtension == "app" else { return }
         Task {
+            guard Self.shouldPresent(remote: false, thread: key) else { return }
             let center = UNUserNotificationCenter.current()
             let content = UNMutableNotificationContent()
             content.title = title
@@ -38,7 +46,7 @@ enum ActivityNotice: String, CaseIterable, Identifiable {
 @Observable
 final class PushRegistration {
     static let shared = PushRegistration()
-    private(set) var enabled = UserDefaults.standard.bool(forKey: "notify.remote")
+    private(set) var enabled = UserDefaults.standard.bool(forKey: ActivityNotice.remoteKey)
     private(set) var registering = false
     private(set) var token: Data?
     private(set) var problem: String?
@@ -52,7 +60,7 @@ final class PushRegistration {
 
     func setEnabled(_ value: Bool) {
         enabled = value
-        UserDefaults.standard.set(value, forKey: "notify.remote")
+        UserDefaults.standard.set(value, forKey: ActivityNotice.remoteKey)
         if value {
             resume()
         } else {

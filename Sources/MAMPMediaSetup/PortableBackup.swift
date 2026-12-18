@@ -113,6 +113,11 @@ enum PortableBackup {
         let item = BackupItem(id: UUID(), kind: kind, name: name, encoding: nil, collation: nil, entries: [])
         let target = try prepareItem(in: folder, item: item)
         let values = try metadata(source)
+        if kind == .php || kind == .database {
+            guard values.isRegularFile == true else { throw BackupError("Choose a regular PHP or SQL file.") }
+        } else if kind == .site, values.isDirectory != true {
+            throw BackupError("Choose a site folder.")
+        }
         var entries: [BackupEntry] = []
         if values.isDirectory == true {
             try copyDirectory(source, into: target, path: [], root: source, ancestors: [], entries: &entries)
@@ -178,6 +183,7 @@ enum PortableBackup {
         try makeDirectory(directory)
         for item in items {
             for offset in stride(from: 0, to: item.entries.count, by: entriesPerChunk) {
+                try TransferControl.current?.check()
                 let count = min(entriesPerChunk, item.entries.count - offset)
                 let chunk = Array(item.entries[offset..<(offset + count)])
                 let data = try encoder.encode(chunk)
@@ -194,7 +200,7 @@ enum PortableBackup {
         return backup.final
     }
 
-    static func read(at folder: URL) throws -> BackupManifest {
+    static func read(at folder: URL, selecting selection: UUID? = nil) throws -> BackupManifest {
         try validateDirectory(folder)
         let data = try readIndexFile(folder.appendingPathComponent(BackupManifest.filename))
         let decoder = JSONDecoder()
@@ -210,10 +216,15 @@ enum PortableBackup {
             }
             let directory = folder.appendingPathComponent(indexDirectory, isDirectory: true)
             try validateDirectory(directory)
-            let items = try index.items.map { item in
+            let selected = index.items.filter { selection == nil || $0.id == selection }
+            guard !selected.isEmpty else {
+                throw BackupError("The selected item is missing. Reopen the backup and review its contents.")
+            }
+            let items = try selected.map { item in
                 guard item.entryCount >= 0 else { throw BackupError("A backup item has an invalid file count.") }
                 var entries: [BackupEntry] = []
                 while entries.count < item.entryCount {
+                    try TransferControl.current?.check()
                     let url = chunkURL(in: directory, id: item.id, offset: entries.count)
                     let chunk = try decoder.decode([BackupEntry].self, from: readIndexFile(url))
                     guard chunk.count == min(entriesPerChunk, item.entryCount - entries.count) else {
@@ -247,7 +258,8 @@ enum PortableBackup {
         return try Data(contentsOf: url)
     }
 
-    static func restore(_ item: BackupItem, from folder: URL, to destination: URL, replaceExisting: Bool) throws -> URL? {
+    static func restore(_ item: BackupItem, from folder: URL, to destination: URL,
+                        replaceExisting: Bool) throws -> (previous: URL?, installed: RestoreDestination) {
         let parent = destination.deletingLastPathComponent()
         try validateDirectory(parent)
         guard !contains(parent, in: folder), !contains(folder, in: destination) else {
@@ -272,21 +284,23 @@ enum PortableBackup {
                 try? files.removeItem(at: stage)
             }
         }
-        try materialize(item, from: folder, into: stage)
+        try BackupArchive.materialize(item, from: folder, into: stage)
         for entry in item.entries where entry.sha256 != nil {
+            try TransferControl.current?.check()
             if let mode = entry.permissions { try setPermissions(mode, at: entryURL(in: stage, path: entry.path)) }
         }
         // Keep parent folders traversable until every child has had its permissions restored.
         let directories = item.entries.filter { $0.sha256 == nil && $0.permissions != nil }
             .sorted { $0.path.count > $1.path.count }
         for entry in directories {
+            try TransferControl.current?.check()
             guard let mode = entry.permissions else { continue }
             let directory = entryURL(in: stage, path: entry.path)
             try setPermissions(mode, at: directory)
             changedDirectories.append(directory)
         }
         try setPermissions(original?.permissions ?? item.rootPermissions ?? 0o755, at: stage)
-        guard try restoreDestination(at: destination) == original else {
+        guard let installed = try restoreDestination(at: stage), try restoreDestination(at: destination) == original else {
             throw BackupError("The restore destination changed while the backup was being checked. Select it again and retry.")
         }
 
@@ -294,7 +308,7 @@ enum PortableBackup {
         guard original != nil else {
             try files.moveItem(at: stage, to: destination)
             discardStage = false
-            return nil
+            return (nil, installed)
         }
 
         let backup = parent.appendingPathComponent(previousFolderName(for: destination))
@@ -303,9 +317,9 @@ enum PortableBackup {
             discardStage = false
             do {
                 try files.moveItem(at: stage, to: backup)
-                return backup
+                return (backup, installed)
             } catch {
-                return stage
+                return (stage, installed)
             }
         }
         let swapError = errno
@@ -318,7 +332,7 @@ enum PortableBackup {
         do {
             try files.moveItem(at: stage, to: destination)
             discardStage = false
-            return backup
+            return (backup, installed)
         } catch {
             do { try files.moveItem(at: backup, to: destination) }
             catch { throw BackupError("The original files are still available at \(backup.path).") }
@@ -326,13 +340,13 @@ enum PortableBackup {
         }
     }
 
-    private struct RestoreDestination: Equatable {
+    struct RestoreDestination: Equatable, Sendable {
         let device: dev_t
         let inode: ino_t
         let permissions: Int
     }
 
-    private static func restoreDestination(at url: URL) throws -> RestoreDestination? {
+    static func restoreDestination(at url: URL) throws -> RestoreDestination? {
         var info = stat()
         guard lstat(url.path, &info) == 0 else {
             let error = errno
@@ -399,13 +413,14 @@ enum PortableBackup {
               !name.contains(where: \.isNewline) else { throw BackupError("A backup item has an invalid name.") }
     }
 
-    private static func validate(_ item: BackupItem) throws {
+    static func validate(_ item: BackupItem) throws {
         try validateItemName(item.name)
         if let mode = item.rootPermissions, !(0...0o777).contains(mode) {
             throw BackupError("A backup folder has invalid permissions.")
         }
         var paths: [[String]: Bool] = [:]
         for entry in item.entries {
+            try TransferControl.current?.check()
             guard !entry.path.isEmpty, entry.path.count <= 128, entry.size >= 0 else {
                 throw BackupError("A backup contains an invalid or conflicting path.")
             }
@@ -426,6 +441,7 @@ enum PortableBackup {
             }
         }
         for path in paths.keys {
+            try TransferControl.current?.check()
             var parent = path.dropLast()
             while !parent.isEmpty {
                 if let isFile = paths[Array(parent)] {

@@ -15,6 +15,8 @@ A macOS utility for preparing MAMP and MAMP PRO PHP installations and working wi
 
 Choose MAMP, MAMP PRO, or Both and select an installed PHP version. Select GMP, Imagick, FFmpeg and FFprobe, or 2 GiB uploads, then apply the changes. The app backs up configuration files before editing them. Restart the selected MAMP servers to load the new settings.
 
+The upload option raises smaller global PHP limits to 2 GiB per file and 2112 MiB per POST. It preserves larger limits and an unlimited POST setting. Individual sites can still impose smaller limits. Standard MAMP setup checks upload and memory limits and uses the selected PHP-CGI executable to verify web timeouts. If verification fails, setup attempts to restore its private copies and leaves concurrent edits in place. Save open MAMP PRO templates before inspecting or applying changes. MAMP PRO generates its active configuration from the saved templates on server restart.
+
 The PHP picker labels the installed default for each edition. Changing to a single edition selects its default when available. **Both** changes the selected PHP version in both editions. If their defaults differ, choose each edition separately to configure its own default. Individual MAMP PRO sites may use another PHP version.
 
 ## Database tools
@@ -26,6 +28,7 @@ Open **Database** in the menu bar or main window toolbar.
 - **Schedule** runs one configured sync while the app stays open. The schedule and connection credentials are held in memory for that session. Use **Scheduled Sync** to cancel it before it runs.
 - **New Database** lets you choose a name, encoding and collation. The database is created when you confirm the restore or sync.
 - **Revert Restore** uses backups saved by this app for the matching MySQL server. Database replacement stages the dump first, saves the destination, and attempts automatic recovery if the final import fails. Pause other writes to the target during a restore or revert.
+- **Cross-database foreign keys** can prevent a database from being dropped safely. Restore, sync and revert stop if MySQL reports another database referencing the destination. Choose a new database name to keep the existing relationships intact. MySQL only reports metadata visible to the connected account.
 
 Replacement stops if staging creates no tables, views, routines, or events. A server with binary logging may also reject a trigger or stored function during staging (MySQL error 1419). The app leaves the destination and server policy unchanged in that case. Review the affected objects with the database administrator before retrying.
 
@@ -58,7 +61,7 @@ Keep backups private. Site files can contain secrets and the SQL can contain use
 
 Choose **Cancel Operation** and wait for cleanup. Compression, exports and active MySQL statements may need to finish first. The app discards unfinished ZIPs and staged files. File and PHP replacements have a final commit point. Once committed, a late cancellation cannot undo them. Successful replacements retain a copy of the previous folder or PHP settings.
 
-Database restore, sync and revert save a recovery point before writing. If cancellation wins before the final commit, the app restores the previous database or removes a newly created database. A failed restore also attempts recovery. Pause other writers until the operation finishes. If the server goes offline, storage fails, or the process is forcibly terminated, automatic recovery may be impossible. Reconnect to the original server, inspect the destination and use **Database → Revert Restore** with the saved point if needed.
+Database restore, sync and revert save a recovery point before writing. The app keeps a separate temporary copy for automatic recovery until the operation ends. Allow space for both copies on volumes without file cloning. If cancellation wins before the final commit, the app restores the previous database or removes a newly created database. A failed restore also attempts recovery. Pause other writers until the operation finishes. If the server goes offline, storage fails, or the process is forcibly terminated, automatic recovery may be impossible. Reconnect to the original server, inspect the destination and use **Database → Revert Restore** with the saved point if needed.
 
 Unlocking a saved login temporarily fills the connection fields. Canceling or failing the restore returns the previous username and password to those fields and requires reconnection. This does not reset MySQL account passwords, change existing grants, or save a separate plaintext copy of a login in the recovery point.
 

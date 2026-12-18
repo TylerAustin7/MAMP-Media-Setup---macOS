@@ -24,10 +24,14 @@ struct MAMPMediaSetupApp: App {
         Window("MAMP Media Setup", id: "setup") {
             SetupView(model: model, homebrew: homebrew,
                       showRequirements: { openHelp(.requirements) }, showHomebrew: openHomebrew,
-                      startUpdater: updater.start)
+                      startUpdater: startUpdater)
                 .task { await homebrew.detectInstallation() }
                 .task {
-                    termination.operationInProgress = { operationInProgress }
+                    termination.operationInProgress = activityCheck
+                    database.otherOperationInProgress = { [backup, model, sslManager, friendlyURLs, homebrew] in
+                        backup.busy || model.isBusy || sslManager.working || friendlyURLs.working || homebrew.phase.working
+                    }
+                    backup.databaseOperationInProgress = { [weak activeDatabase = database] in activeDatabase?.busy == true }
                     if !model.didScanInstallations { model.edition = startupEdition }
                     await model.discoverIfNeeded()
                 }
@@ -65,7 +69,7 @@ struct MAMPMediaSetupApp: App {
                     switch route {
                     case .settings:
                         SettingsSheet(updater: updater, operationInProgress: operationInProgress)
-                            .onAppear { updater.start() }
+                            .onAppear { startUpdater() }
                     case .help:
                         helpSheet
                     case .homebrew:
@@ -105,9 +109,18 @@ struct MAMPMediaSetupApp: App {
         }
     }
 
-    private var operationInProgress: Bool {
-        model.isBusy || database.busy || backup.busy || sslManager.working
-            || friendlyURLs.working || homebrew.phase.working
+    private var activityCheck: () -> Bool {
+        { [model, database, backup, sslManager, friendlyURLs, homebrew] in
+            model.isBusy || database.busy || backup.busy || sslManager.working
+                || friendlyURLs.working || homebrew.phase.working
+        }
+    }
+
+    private var operationInProgress: Bool { activityCheck() }
+
+    private func startUpdater() {
+        updater.operationInProgress = activityCheck
+        updater.start()
     }
 
     private var canOpenFriendlyURLs: Bool { sheet == nil && !model.isBusy && !model.installedEditions.isEmpty }
@@ -116,7 +129,7 @@ struct MAMPMediaSetupApp: App {
 
     private var canOpenSSLManager: Bool { sheet == nil && !model.isBusy }
 
-    private var canOpenDatabase: Bool { sheet == nil && !model.installedEditions.isEmpty }
+    private var canOpenDatabase: Bool { sheet == nil && !model.isBusy && !model.installedEditions.isEmpty }
 
     private var helpSheet: some View {
         DatabaseHelpSheet(topic: $helpTopic, installedVersions: model.installationVersions,

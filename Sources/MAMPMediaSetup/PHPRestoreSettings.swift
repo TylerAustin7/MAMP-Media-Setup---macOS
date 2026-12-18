@@ -1,8 +1,32 @@
 import Darwin
 import Foundation
 
+enum MAMPProTemplates {
+    static func check(_ target: URL) throws {
+        let templates = target.deletingLastPathComponent()
+        let data = templates.deletingLastPathComponent()
+        let pending = data.appendingPathComponent("templates-unsaved")
+        let unsaved = pending.appendingPathComponent(target.lastPathComponent)
+        // Check before creating a templates folder, including dangling links.
+        for url in [data, templates, pending, unsaved, target] {
+            var info = stat()
+            if lstat(url.path, &info) == 0 {
+                guard info.st_mode & S_IFMT != S_IFLNK else {
+                    throw BackupError("MAMP PRO templates and their folders must not be symbolic links.")
+                }
+                if url == unsaved {
+                    throw BackupError("Save the open \(target.lastPathComponent) template in MAMP PRO, then try again.")
+                }
+            } else if errno != ENOENT {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+    }
+}
+
 enum PHPRestoreSettings {
     private static let rules: [String: String] = [
+        "file_uploads": #"^(?:On|Off|0|1)$"#,
         "memory_limit": #"^(?:-1|[0-9]{1,12}[KMG]?)$"#,
         "post_max_size": #"^[0-9]{1,12}[KMG]?$"#,
         "upload_max_filesize": #"^[0-9]{1,12}[KMG]?$"#,
@@ -32,31 +56,17 @@ enum PHPRestoreSettings {
         if edition == .mamp { return (standard, standard) }
         let target = proTemplates.appendingPathComponent("php\(version).ini.temp")
         let fallback = conf.appendingPathComponent("php.ini.temp")
-        try checkTemplate(target)
+        try MAMPProTemplates.check(target)
         return (FileManager.default.fileExists(atPath: target.path) ? target : fallback, target)
     }
 
-    private static func checkTemplate(_ target: URL) throws {
-        guard target.lastPathComponent.hasSuffix(".ini.temp") else { return }
-        let templates = target.deletingLastPathComponent()
-        let data = templates.deletingLastPathComponent()
-        let manager = FileManager.default
-        for folder in [data, templates] {
-            if (try? manager.destinationOfSymbolicLink(atPath: folder.path)) != nil {
-                throw BackupError("MAMP PRO template folders must be real directories.")
-            }
-        }
-        let unsaved = data.appendingPathComponent("templates-unsaved").appendingPathComponent(target.lastPathComponent)
-        guard !manager.fileExists(atPath: unsaved.path) else {
-            throw BackupError("Save the open PHP template in MAMP PRO, then try again.")
-        }
-    }
-
     static func restore(from ini: URL, to paths: (source: URL, target: URL)) throws -> (Int, URL) {
-        try checkTemplate(paths.target)
+        let isTemplate = paths.target.lastPathComponent.hasSuffix(".ini.temp")
+        if isTemplate { try MAMPProTemplates.check(paths.target) }
         let settings = values(in: try read(ini))
         guard !settings.isEmpty else { throw BackupError("This PHP file contains no supported portable settings.") }
         let baseline = try read(paths.source)
+        let newline = baseline.contains("\r\n") ? "\r\n" : "\n"
         var updated = ""
         var inGlobal = true
         var applied = Set<String>()
@@ -64,18 +74,28 @@ enum PHPRestoreSettings {
         if lines.last == "" { lines.removeLast() }
         for line in lines {
             if isScopedSection(line) {
-                if inGlobal { appendMissing(settings, applied: applied, to: &updated) }
+                if inGlobal { appendMissing(settings, applied: applied, newline: newline, to: &updated) }
                 inGlobal = false
             }
-            if inGlobal, let (key, _) = assignment(line), let setting = settings[key] {
-                let lineEnding = line.hasSuffix("\r") ? "\r\n" : "\n"
-                updated += "\(key) = \(setting)\(lineEnding)"
+            if inGlobal, let (key, _) = assignment(line), let setting = settings[key],
+               let separator = line.firstIndex(of: "=") {
+                let scalar = line[line.index(after: separator)...]
+                let padding = scalar.prefix { $0 == " " || $0 == "\t" }
+                let remainder = scalar.dropFirst(padding.count)
+                // Only preserve comments outside quoted values.
+                let token = remainder.range(of: #"^(?:"(?:\\.|[^"\\])*"|'[^']*'|[^;\r]*+)"#, options: .regularExpression)
+                let value = token.map { remainder[$0].trimmingCharacters(in: .whitespaces) } ?? ""
+                let tail = remainder.dropFirst(value.count)
+                updated += "\(line[...separator])\(padding)\(setting)\(tail)\n"
                 applied.insert(key)
             } else {
                 updated += line + "\n"
             }
         }
-        if inGlobal { appendMissing(settings, applied: applied, to: &updated) }
+        if inGlobal { appendMissing(settings, applied: applied, newline: newline, to: &updated) }
+        if baseline.utf8.last != 10, updated.utf8.last == 10 {
+            updated.removeLast()
+        }
 
         let manager = FileManager.default
         let target = paths.target
@@ -96,7 +116,7 @@ enum PHPRestoreSettings {
         let mode = (try manager.attributesOfItem(atPath: paths.source.path)[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
         try Data(updated.utf8).write(to: stage, options: .withoutOverwriting)
         try manager.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: stage.path)
-        try checkTemplate(target)
+        if isTemplate { try MAMPProTemplates.check(target) }
         guard Data(try read(paths.source).utf8) == original,
               paths.source == target || !manager.fileExists(atPath: target.path) else {
             throw BackupError("The PHP settings changed during restore. Save your open settings and try again.")
@@ -150,13 +170,13 @@ enum PHPRestoreSettings {
         return (key, String(line[line.index(after: separator)...]))
     }
 
-    private static func appendMissing(_ values: [String: String], applied: Set<String>, to result: inout String) {
+    private static func appendMissing(_ values: [String: String], applied: Set<String>, newline: String, to result: inout String) {
         let missing = Set(values.keys).subtracting(applied).sorted()
         guard !missing.isEmpty else { return }
-        result += "\n; Settings restored by MAMP Media Setup\n"
+        result += "\(newline); Settings restored by MAMP Media Setup\(newline)"
         for key in missing {
-            if let value = values[key] { result += "\(key) = \(value)\n" }
+            if let value = values[key] { result += "\(key) = \(value)\(newline)" }
         }
-        result += "\n"
+        result += newline
     }
 }

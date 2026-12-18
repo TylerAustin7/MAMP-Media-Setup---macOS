@@ -56,6 +56,40 @@ struct BackupInput: Identifiable, Sendable {
     let kind: BackupKind
     let name: String
     let source: URL
+    var proTemplate: URL? = nil
+
+    func currentSource() throws -> URL {
+        guard let proTemplate else { return source }
+        try MAMPProTemplates.check(proTemplate)
+        if FileManager.default.fileExists(atPath: proTemplate.path) { return proTemplate }
+        guard source != proTemplate else {
+            throw BackupError("The selected MAMP PRO template was removed. Add the PHP settings again.")
+        }
+        return source
+    }
+
+    func copy(into staging: URL) throws -> BackupItem {
+        let url = try currentSource()
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let item = try PortableBackup.copy(url, kind: kind, name: name, into: staging)
+        if kind == .php {
+            guard try currentSource() == url else {
+                throw BackupError("MAMP PRO changed the PHP settings during backup. Save your changes and try again.")
+            }
+            try verifyPHP(item)
+        }
+        return item
+    }
+
+    func verifyPHP(_ item: BackupItem) throws {
+        let url = try currentSource()
+        guard kind == .php, item.kind == .php, let saved = item.entries.first,
+              try PortableBackup.fileEntry(url, path: saved.path).sha256 == saved.sha256,
+              try currentSource() == url else {
+            throw BackupError("The PHP settings changed during backup. Save your changes and try again.")
+        }
+    }
 }
 
 @MainActor
@@ -68,9 +102,10 @@ final class BackupModel {
     private(set) var manifest: BackupManifest?
     private(set) var backupDirectory: URL?
     private(set) var revealedItem: URL?
-    private(set) var restoredSite: URL?
+    private(set) var restoredSite: (url: URL, identity: PortableBackup.RestoreDestination)?
 
     var busy: Bool { working || database.busy }
+    @ObservationIgnored var databaseOperationInProgress: () -> Bool = { false }
     private var transfer: TransferControl?
     private(set) var wasCanceled = false
     var canCancel: Bool { transfer != nil }
@@ -95,31 +130,36 @@ final class BackupModel {
         guard !busy else { return }
         clearFeedback()
         await perform("Creating backup…", notice: .backups) {
+            let connection = databases.isEmpty ? nil : database.transferConnection
+            guard databases.isEmpty || (connection != nil && databases.allSatisfy({
+                $0.canRestore && database.schema(named: $0.name) == $0
+            })) else {
+                throw BackupError("Reconnect to MySQL and review the selected databases before backing up.")
+            }
             let scoped = destination.startAccessingSecurityScopedResource()
             defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
             let work = try await TransferControl.worker(priority: .userInitiated) {
                 let parent = destination.deletingLastPathComponent()
-                for input in files where PortableBackup.contains(parent, in: input.source) {
+                let sources = try files.map { try $0.currentSource() }
+                for source in sources where PortableBackup.contains(parent, in: source) {
                     throw BackupError("Save the ZIP outside the site or folder you’re backing up.")
                 }
-                return try PortableBackup.begin(in: FileManager.default.temporaryDirectory, sourceRoots: files.map(\.source))
+                return try PortableBackup.begin(in: FileManager.default.temporaryDirectory, sourceRoots: sources)
             }.value
             defer { try? FileManager.default.removeItem(at: work.staging) }
             var items: [BackupItem] = []
             for input in files {
                 message = "Backing up \(input.name)…"
                 items.append(try await TransferControl.worker(priority: .userInitiated) {
-                    let scoped = input.source.startAccessingSecurityScopedResource()
-                    defer { if scoped { input.source.stopAccessingSecurityScopedResource() } }
-                    return try PortableBackup.copy(input.source, kind: input.kind, name: input.name, into: work.staging)
+                    try input.copy(into: work.staging)
                 }.value)
             }
-            if !databases.isEmpty {
-                guard let connection = database.transferConnection else {
-                    throw BackupError("Connect to MySQL before backing up databases.")
-                }
+            if let connection {
                 let credentials = BackupLogin(username: database.username, password: database.password)
                 for schema in databases {
+                    guard database.transferConnection == connection else {
+                        throw BackupError("The MySQL connection changed during backup. Reconnect and try again.")
+                    }
                     message = "Exporting \(schema.name)…"
                     let item = BackupItem(id: UUID(), kind: .database, name: schema.name,
                                           encoding: schema.encoding, collation: schema.collation, entries: [])
@@ -148,7 +188,12 @@ final class BackupModel {
             try await TransferControl.worker(priority: .utility) {
                 let folder = try PortableBackup.finish(work, items: captured, instructions: Self.instructions)
                 defer { try? FileManager.default.removeItem(at: folder) }
-                try BackupArchive.publish(folder, to: destination)
+                try BackupArchive.publish(folder, to: destination) {
+                    // Database exports and compression can outlast a PHP template edit.
+                    for (input, item) in zip(files, captured) where input.kind == .php {
+                        try input.verifyPHP(item)
+                    }
+                }
             }.value
             revealedItem = destination
             message = "Saved \(captured.count) backup items to \(destination.lastPathComponent)."
@@ -166,17 +211,18 @@ final class BackupModel {
     func open(_ directory: URL) async -> Bool {
         guard !busy else { return false }
         closeBackup()
-        await perform("Reading backup…") {
+        await perform("Reading backup…", cancellable: true) {
             let info = try await TransferControl.worker(priority: .utility) {
                 let scoped = directory.startAccessingSecurityScopedResource()
                 defer { if scoped { directory.stopAccessingSecurityScopedResource() } }
                 return try BackupArchive.read(directory)
             }.value
+            try TransferControl.current?.commit()
             manifest = info
             backupDirectory = directory
             message = "Opened a backup with \(info.items.count) items."
         }
-        return !didFail
+        return !didFail && !wasCanceled
     }
 
     func restoreFiles(_ item: BackupItem, to parent: URL, name: String, replace: Bool) async {
@@ -185,7 +231,7 @@ final class BackupModel {
         await perform("Checking and restoring \(item.name)…", notice: .restores) {
             try PortableBackup.validateComponent(name)
             let target = parent.appendingPathComponent(name, isDirectory: true)
-            let previous = try await TransferControl.worker(priority: .userInitiated) {
+            let result = try await TransferControl.worker(priority: .userInitiated) {
                 let folderScope = folder.startAccessingSecurityScopedResource()
                 let parentScope = parent.startAccessingSecurityScopedResource()
                 defer {
@@ -195,13 +241,11 @@ final class BackupModel {
                 guard !PortableBackup.contains(folder, in: target) else {
                     throw BackupError("Choose a restore destination that does not contain the backup.")
                 }
-                return try BackupArchive.withContents(of: folder, item: item) { source in
-                    try PortableBackup.restore(item, from: source, to: target, replaceExisting: replace)
-                }
+                return try PortableBackup.restore(item, from: folder, to: target, replaceExisting: replace)
             }.value
             revealedItem = target
-            restoredSite = item.kind == .site ? target : nil
-            message = previous.map { "Restored \(name). The previous folder is at \($0.path)." }
+            restoredSite = item.kind == .site ? (target, result.installed) : nil
+            message = result.previous.map { "Restored \(name). The previous folder is at \($0.path)." }
                 ?? "Restored \(name) to \(parent.path)."
         }
     }
@@ -222,7 +266,7 @@ final class BackupModel {
     }
 
     func unlockLogin(_ item: BackupItem, passphrase: String) async {
-        guard !busy, item.login != nil, manifest?.items.contains(item) == true else { return }
+        guard !busy, let folder = backupDirectory, item.login != nil, manifest?.items.contains(item) == true else { return }
         clearFeedback()
         undoLogin()
         priorLogin = BackupLogin(username: database.username, password: database.password)
@@ -230,7 +274,11 @@ final class BackupModel {
         database.password = ""
         await perform(String(localized: "Unlocking saved MySQL login…")) {
             let login = try await TransferControl.worker(priority: .userInitiated) {
-                try BackupLogin.unlock(item, passphrase: passphrase)
+                let scoped = folder.startAccessingSecurityScopedResource()
+                defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+                return try BackupArchive.withContents(of: folder, item: item, indexOnly: true) { _ in
+                    try BackupLogin.unlock(item, passphrase: passphrase)
+                }
             }.value
             database.username = login.username
             database.password = login.password
@@ -239,11 +287,14 @@ final class BackupModel {
         if didFail || wasCanceled { undoLogin() }
     }
 
-    func restoreDatabase(_ item: BackupItem, name: String, replace: Bool, useDefaults: Bool) async {
-        guard !busy, let folder = backupDirectory, item.kind == .database,
-              let connection = database.transferConnection else { return }
+    func restoreDatabase(_ item: BackupItem, name: String, replace: Bool, useDefaults: Bool,
+                         connection: DatabaseTransferConnection) async {
+        guard !busy, let folder = backupDirectory, item.kind == .database else { return }
         clearFeedback()
         await perform("Checking and restoring \(name)…", notice: .restores) {
+            guard database.transferConnection == connection else {
+                throw BackupError("The destination connection changed. Reconnect and retry.")
+            }
             guard !name.isEmpty else { throw BackupError("Enter the destination database name.") }
             let existing = database.schema(named: name)
             if let existing, (!replace || !existing.canRestore) {
@@ -263,20 +314,23 @@ final class BackupModel {
                 throw BackupError("The destination connection changed. Reconnect and retry.")
             }
             let dump = stage.appendingPathComponent("database.sql")
-            guard await database.perform(.restore(target, .stagedSQL(dump), sync: false)) else {
+            let review = DatabaseReview(action: .restore(target, .stagedSQL(dump), sync: false), destination: connection)
+            guard await database.perform(review) else {
                 if database.wasCanceled { throw CancellationError() }
                 throw BackupError(database.busy ? "Another database operation is running." : database.output)
             }
             message = "Restored \(target.name). The previous state is available under Database → Revert Restore."
         }
-        if didFail || wasCanceled { undoLogin() } else { priorLogin = nil }
+        // Keep the original fields available until the user leaves this item.
+        if didFail || wasCanceled { undoLogin() }
     }
 
     func registerSite(host: String) async {
         guard !busy, let restoredSite else { return }
         await perform("Adding the restored site to MAMP PRO…") {
             try await TransferControl.worker(priority: .userInitiated) {
-                try MAMPProSSL.createSite(hostname: host, documentRoot: restoredSite, enableSSL: false)
+                try MAMPProSSL.createSite(hostname: host, documentRoot: restoredSite.url, enableSSL: false,
+                                          expectedRoot: restoredSite.identity)
             }.value
             message = "MAMP PRO added the restored site. Review its PHP and database settings in MAMP PRO."
         }
@@ -289,11 +343,18 @@ final class BackupModel {
         restoredSite = nil
     }
 
-    private func perform(_ progress: String, notice: ActivityNotice? = nil, _ block: () async throws -> Void) async {
+    private func perform(_ progress: String, notice: ActivityNotice? = nil, cancellable: Bool = false,
+                         _ block: () async throws -> Void) async {
+        if notice != nil, databaseOperationInProgress() {
+            didFail = true
+            wasCanceled = false
+            message = "A database operation is running. Wait for it to finish before starting a backup or restore."
+            return
+        }
         working = true
         didFail = false
         wasCanceled = false
-        let control = notice == nil ? nil : TransferControl()
+        let control = cancellable || notice != nil ? TransferControl() : nil
         transfer = control
         message = progress
         defer {
@@ -329,9 +390,7 @@ final class BackupModel {
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         do {
-            try BackupArchive.withContents(of: folder, item: item) { source in
-                try PortableBackup.materialize(item, from: source, into: stage)
-            }
+            try BackupArchive.materialize(item, from: folder, into: stage)
             return stage
         } catch {
             try? FileManager.default.removeItem(at: stage)

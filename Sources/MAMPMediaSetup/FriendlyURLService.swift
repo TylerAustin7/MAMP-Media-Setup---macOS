@@ -34,20 +34,17 @@ struct FriendlyURLService: Sendable {
         let htaccess = root.appendingPathComponent(".htaccess")
         let htaccessEdit = try rewriteFile(htaccess, from: root.appendingPathComponent("htaccess.txt"))
         let block = scope(for: root.path)
-        var edits = [htaccessEdit.edit].compactMap { $0 }
+        var edits = [htaccessEdit.edit]
         switch edition {
         case .mamp:
             let url = mampRoot.appendingPathComponent("conf/apache/httpd.conf")
             let old = try requireFile(url)
-            let modified = try apacheMain(utf8(old), directoryBlock: block)
+            let modified = try editText(old) { try apacheMain($0, directoryBlock: block) }
             try validateApache(modified, near: url.deletingLastPathComponent())
             edits.append(FileEdit(url: url, previous: old, contents: Data(modified.utf8)))
         case .pro:
+            try checkTemplates()
             try FileManager.default.createDirectory(at: proTemplates, withIntermediateDirectories: true)
-            let details = try proTemplates.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            guard details.isDirectory == true, details.isSymbolicLink != true else {
-                throw failure("Choose a regular MAMP PRO templates folder.")
-            }
             let main = try template("httpd.conf") { source in
                 let global = try addingScope(block, to: enablingRewrite(source), before: "MAMP_SSL_Include_MAMP")
                 return try addingVirtualHostScope(block, to: global, closing: "MAMP_VirtualHost_iteration_end_MAMP")
@@ -68,12 +65,13 @@ struct FriendlyURLService: Sendable {
         case .both:
             throw failure("Choose MAMP or MAMP PRO to configure this XenForo site.")
         }
-        let backup = try install(edits.filter { $0.previous != $0.contents })
+        let backup = try install(edits, edition: edition)
         return FriendlyURLChange(htaccess: htaccess, action: htaccessEdit.action, backup: backup)
     }
 
     private func validateSite(_ root: URL) throws {
-        guard root.isFileURL, !root.path.contains(where: { "\"\\$".contains($0) || $0.isNewline }),
+        // Apache treats wildcard characters in Directory paths as patterns.
+        guard root.isFileURL, !root.path.contains(where: { "\"\\$*?[".contains($0) || $0.isNewline }),
               try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
             throw failure("Choose a regular XenForo folder with an Apache-compatible path.")
         }
@@ -85,13 +83,14 @@ struct FriendlyURLService: Sendable {
         }
     }
 
-    private func rewriteFile(_ target: URL, from vendor: URL) throws -> (edit: FileEdit?, action: String) {
+    private func rewriteFile(_ target: URL, from vendor: URL) throws -> (edit: FileEdit, action: String) {
         let existing = try read(target)
         if let existing, let config = String(data: existing, encoding: .utf8), hasFrontController(config) {
-            return (nil, "Preserved your existing XenForo .htaccess.")
+            // Keep unchanged files in the validation set without rewriting them.
+            return (FileEdit(url: target, previous: existing, contents: existing), "Preserved your existing XenForo .htaccess.")
         }
         let source = try requireFile(vendor)
-        let original = try utf8(source)
+        let original = try utf8(source).replacingOccurrences(of: "\r\n", with: "\n")
         guard hasFrontController(original) else {
             throw failure("The XenForo htaccess.txt file does not contain the expected front-controller rule.")
         }
@@ -101,16 +100,48 @@ struct FriendlyURLService: Sendable {
                               options: .regularExpression) == nil else {
                 throw failure("The existing .htaccess contains custom rewrite rules. Merge the XenForo rewrite block from htaccess.txt into their intended order, then run this setup again.")
             }
-            guard let range = original.range(of: #"(?ims)^[ \t]*<IfModule[ \t]+(?:mod_rewrite\.c|rewrite_module)>[ \t]*\r?\n.*?^[ \t]*</IfModule>"#,
-                                             options: .regularExpression) else {
-                throw failure("The XenForo rewrite section could not be identified in htaccess.txt.")
-            }
-            let merged = prior + (prior.hasSuffix("\n") ? "" : "\n") + "\n" + original[range] + "\n"
+            let block = try rewriteBlock(in: original)
+            let newline = prior.contains("\r\n") ? "\r\n" : "\n"
+            let merged = prior + (prior.utf8.last == 10 ? "" : newline) + newline
+                + block.replacingOccurrences(of: "\n", with: newline) + newline
             return (FileEdit(url: target, previous: existing, contents: Data(merged.utf8)),
                     "Added XenForo rewrite rules after your existing .htaccess directives.")
         }
+        if original.range(of: #"(?im)^[ \t]*<IfModule\s+(?:mod_rewrite\.c|rewrite_module)\s*>"#,
+                          options: .regularExpression) != nil {
+            _ = try rewriteBlock(in: original)
+        }
         return (FileEdit(url: target, previous: nil, contents: source),
                 "Created .htaccess from XenForo’s htaccess.txt.")
+    }
+
+    // Vendor files can contain several IfModule sections, including nested ones.
+    // Copy only a complete section that actually contains the front controller.
+    private func rewriteBlock(in text: String) throws -> String {
+        var depth = 0
+        var lines: [String] = []
+        var matches: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            let directive = line.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if depth == 0 {
+                guard directive.range(of: #"^<ifmodule\s+(?:mod_rewrite\.c|rewrite_module)\s*>"#,
+                                      options: .regularExpression) != nil else { continue }
+                lines.removeAll(keepingCapacity: true)
+            }
+            lines.append(line)
+            if directive.hasPrefix("<ifmodule") { depth += 1 }
+            if directive.hasPrefix("</ifmodule>") {
+                depth -= 1
+                if depth == 0 {
+                    let block = lines.joined(separator: "\n")
+                    if hasFrontController(block) { matches.append(block) }
+                }
+            }
+        }
+        guard depth == 0, matches.count == 1, let block = matches.first else {
+            throw failure("Could not identify a single complete XenForo rewrite section in htaccess.txt.")
+        }
+        return block
     }
 
     private func hasFrontController(_ config: String) -> Bool {
@@ -150,14 +181,26 @@ struct FriendlyURLService: Sendable {
         return enabled
     }
 
+    private func checkTemplates() throws {
+        for name in ["httpd.conf.temp", "httpd-ssl.conf.temp"] {
+            try MAMPProTemplates.check(proTemplates.appendingPathComponent(name))
+        }
+    }
+
     private func template(_ name: String, change: (String) throws -> String) throws -> FileEdit {
         let target = proTemplates.appendingPathComponent(name + ".temp")
-        let pending = proTemplates.deletingLastPathComponent()
-            .appendingPathComponent("templates-unsaved").appendingPathComponent(target.lastPathComponent)
-        guard try read(pending) == nil else { throw failure("Save the open \(name) template in MAMP PRO before applying this change.") }
+        try MAMPProTemplates.check(target)
         let previous = try read(target)
         let source = try previous ?? requireFile(proResources.appendingPathComponent(name))
-        return FileEdit(url: target, previous: previous, contents: Data(try change(utf8(source)).utf8))
+        return FileEdit(url: target, previous: previous, contents: Data(try editText(source, change: change).utf8))
+    }
+
+    private func editText(_ data: Data, change: (String) throws -> String) throws -> String {
+        let text = try utf8(data)
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let modified = try change(normalized)
+        if modified == normalized { return text }
+        return text.contains("\r\n") ? modified.replacingOccurrences(of: "\n", with: "\r\n") : modified
     }
 
     private func addingScope(_ block: String, to text: String, before anchor: String) throws -> String {
@@ -198,7 +241,7 @@ struct FriendlyURLService: Sendable {
         try Data(config.utf8).write(to: temporary, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let binary = mampRoot.appendingPathComponent("Library/bin/httpd").path
-        let modules = try TLSProcess.run(binary, ["-t", "-D", "DUMP_MODULES", "-f", temporary.path])
+        let modules = try TLSProcess.validate(binary, ["-t", "-D", "DUMP_MODULES", "-f", temporary.path])
         guard modules.contains("rewrite_module (") else { throw failure("Apache did not load mod_rewrite.") }
     }
 
@@ -232,7 +275,14 @@ struct FriendlyURLService: Sendable {
         let contents: Data
     }
 
-    private func install(_ edits: [FileEdit]) throws -> URL? {
+    private func install(_ prepared: [FileEdit], edition: Edition) throws -> URL? {
+        if edition == .pro { try checkTemplates() }
+        for edit in prepared {
+            guard try read(edit.url) == edit.previous else {
+                throw failure("The configuration changed during validation. Save your settings and try again.")
+            }
+        }
+        let edits = prepared.filter { $0.previous != $0.contents }
         guard !edits.isEmpty else { return nil }
         let files = FileManager.default
         let backup = backups.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -246,11 +296,18 @@ struct FriendlyURLService: Sendable {
         var installed: [FileEdit] = []
         do {
             for edit in edits {
+                if edition == .pro { try checkTemplates() }
                 guard try read(edit.url) == edit.previous else {
                     throw failure("The configuration changed while it was being prepared. Try again after saving your settings.")
                 }
                 try publish(edit.contents, at: edit.url, replacing: edit.previous != nil)
                 installed.append(edit)
+            }
+            if edition == .pro { try checkTemplates() }
+            for edit in prepared {
+                guard try read(edit.url) == edit.contents else {
+                    throw failure("A site or server file changed while applying friendly URLs. Review your settings and try again.")
+                }
             }
         } catch {
             var unresolved: [String] = []

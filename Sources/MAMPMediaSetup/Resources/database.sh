@@ -13,10 +13,17 @@ store="$HOME/Library/Application Support/MAMP Media Setup/Database Backups"
 say() { printf '%s\n' "$*"; }
 fail() { say "$*" >&2; exit 1; }
 
+if [[ "$action" == history || "$action" == restore || "$action" == revert ]]; then
+    [[ ! -L "$store" && ! -L "${store%/*}" ]] || fail "Choose a regular folder for database restore points."
+fi
 if [[ "$action" == history ]]; then
     if [[ -d "$store" ]]; then
         for manifest in "$store"/*/snapshot.tsv; do
-            [[ ! -f "$manifest" || -L "$manifest" ]] || /bin/cat "$manifest"
+            folder="${manifest%/*}"
+            [[ -O "$folder" && ! -L "$folder" && -f "$manifest" && -O "$manifest" && ! -L "$manifest" ]] || continue
+            IFS= read -r record < "$manifest" || continue
+            [[ "${record%%$'\t'*}" == "${folder##*/}" ]] || continue
+            printf '%s\n' "$record"
         done
     fi
     exit 0
@@ -113,7 +120,7 @@ mysql_command() {
     shift 2
     "$client_dir/mysql" "--defaults-file=$credentials" "${connection[@]}" "--user=$user" \
         --batch --skip-column-names --raw --connect-timeout=8 --default-character-set=utf8mb4 \
-        --binary-mode --local-infile=0 "$@"
+        --binary-mode --skip-reconnect --local-infile=0 "$@"
 }
 query() { mysql_command "$work/admin.cnf" "$username" "--execute=$1" </dev/null; }
 identifier() {
@@ -219,15 +226,22 @@ snapshot() {
     created="$(/bin/date -u '+%Y-%m-%dT%H:%M:%SZ')"
     pending_snapshot="$store/$id"
     /bin/mkdir "$pending_snapshot"
+    # The visible revert point can be moved or edited while MySQL is writing.
+    # Keep an independent copy for this operation, including during a revert.
+    /bin/mkdir "$work/recovery"
     if [[ -n "$info" ]]; then
         IFS=$'\t' read -r name cs co <<< "$info"
         say "Backing up $schema before making changes."
-        dump_database "$schema" "$pending_snapshot/database.sql" || fail "The backup failed. The destination has not been changed."
-        digest="$(checksum "$pending_snapshot/database.sql")"
+        dump_database "$schema" "$work/recovery/database.sql" || fail "The backup failed. The destination has not been changed."
+        digest="$(checksum "$work/recovery/database.sql")"
         [[ "$digest" =~ ^[a-f0-9]{64}$ ]] || fail "The backup could not be verified."
+        /bin/cp -c "$work/recovery/database.sql" "$pending_snapshot/database.sql" ||
+            fail "Could not save the restore point. The destination has not been changed."
+        verify_snapshot_payload "$pending_snapshot" present "$digest"
         state=present
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$server_uuid" "$schema" "$state" "$cs" "$co" "$created" "$kind" "$digest" > "$pending_snapshot/snapshot.partial"
+    printf -v snapshot_record '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s' "$id" "$server_uuid" "$schema" "$state" "$cs" "$co" "$created" "$kind" "$digest"
+    printf '%s\n' "$snapshot_record" > "$pending_snapshot/snapshot.partial"
     /bin/mv "$pending_snapshot/snapshot.partial" "$pending_snapshot/snapshot.tsv"
     snapshot_folder="$pending_snapshot"
     pending_snapshot=""
@@ -286,12 +300,31 @@ import_snapshot() {
     fi
 }
 
+check_external_references() {
+    # DROP DATABASE can fail partway through on older MySQL releases.
+    # Compare names with the server's case rules, without folding accents.
+    local referenced=REFERENCED_TABLE_SCHEMA owner=TABLE_SCHEMA found
+    local name="CONVERT(UNHEX('$(hex "$1")') USING utf8mb4)"
+    if [[ "$lower_case_names" != 0 ]]; then
+        referenced="LOWER($referenced)"
+        owner="LOWER($owner)"
+        name="LOWER($name)"
+    fi
+    found="$(query "SELECT EXISTS(SELECT 1 FROM information_schema.KEY_COLUMN_USAGE
+        WHERE REFERENCED_TABLE_SCHEMA IS NOT NULL
+          AND BINARY $referenced = BINARY $name AND BINARY $owner <> BINARY $name)")" ||
+        fail "Could not check foreign keys. The destination has not been changed."
+    [[ "$found" == 0 ]] ||
+        fail "Another database has a foreign key referencing $1. Choose a new destination or review the dependency before replacing it. No changes were made."
+}
+
 confirm_destination() {
     local schema="$1" expected="$2" identity actual
     identity="$(query 'SELECT @@server_uuid')" || fail "Could not recheck the MySQL server. No destination change was made."
     [[ "$identity" == "$server_uuid" ]] || fail "The MySQL server changed. Reconnect before retrying."
     actual="$(schema_info "$schema")" || fail "Could not recheck the destination database. No destination change was made."
     [[ "$actual" == "$expected" ]] || fail "The destination changed while the operation was being prepared."
+    if [[ -n "$actual" ]]; then check_external_references "$schema"; fi
 }
 
 verify_snapshot_payload() {
@@ -301,7 +334,10 @@ verify_snapshot_payload() {
             [[ -f "$folder/database.sql" && ! -L "$folder/database.sql" && "$digest" =~ ^[a-f0-9]{64}$ ]] || fail "The saved SQL backup is missing."
             [[ "$(checksum "$folder/database.sql")" == "$digest" ]] || fail "The saved SQL backup failed its integrity check."
             ;;
-        absent) ;;
+        absent)
+            [[ "$digest" == - && ! -e "$folder/database.sql" && ! -L "$folder/database.sql" ]] ||
+                fail "The saved absence record conflicts with its database backup."
+            ;;
         *) fail "The saved restore point is invalid." ;;
     esac
 }
@@ -327,19 +363,19 @@ finish_transfer() {
 
 recover_operation() {
     local schema="$1" folder="$2" id saved_server saved_schema state cs co created kind digest extra
-    [[ -f "$folder/snapshot.tsv" && ! -L "$folder/snapshot.tsv" ]] ||
-        fail "The restore point is missing. Review the destination before retrying."
-    IFS=$'\t' read -r id saved_server saved_schema state cs co created kind digest extra < "$folder/snapshot.tsv" ||
+    # Recover against the record created by this operation, even if another
+    # process changes the on-disk metadata during the import.
+    IFS=$'\t' read -r id saved_server saved_schema state cs co created kind digest extra <<< "$snapshot_record" ||
         fail "The restore point could not be read."
     [[ "$id" == "${folder##*/}" && "$saved_server" == "$server_uuid" && "$saved_schema" == "$schema" && -z "$extra" ]] ||
         fail "The restore point does not match this destination."
     validate_defaults "$cs" "$co"
-    verify_snapshot_payload "$folder" "$state" "$digest"
+    verify_snapshot_payload "$work/recovery" "$state" "$digest"
     local identity
     identity="$(query 'SELECT @@server_uuid')" || fail "MySQL is unavailable. Your saved restore point is available."
     [[ "$identity" == "$server_uuid" ]] || fail "The MySQL server changed. Your saved restore point is available."
     say "The operation failed. Attempting to restore the saved destination."
-    if import_snapshot "$schema" "$state" "$cs" "$co" "$folder"; then
+    if import_snapshot "$schema" "$state" "$cs" "$co" "$work/recovery"; then
         # No objects from the failed import remain. Fall back to locking on cleanup if needed.
         if [[ -n "$active_user" ]] && query "DROP USER '$active_user'@'$account_host'"; then
             active_user=""
@@ -355,19 +391,29 @@ recover_operation() {
 
 check_cancellation
 if [[ "$action" == revert ]]; then
-    [[ $# -eq 1 && "$1" =~ ^[a-f0-9-]{36}$ ]] || fail "Select a saved restore point."
+    [[ $# -eq 2 && "$1" =~ ^[a-f0-9-]{36}$ ]] || fail "Select a saved restore point."
     folder="$store/$1"
     [[ -d "$folder" && -O "$folder" && ! -L "$folder" && -f "$folder/snapshot.tsv" && ! -L "$folder/snapshot.tsv" ]] || fail "The restore point is missing."
-    IFS=$'\t' read -r id saved_server target state cs co created kind digest extra < "$folder/snapshot.tsv"
+    IFS= read -r record < "$folder/snapshot.tsv" || fail "The restore point could not be read."
+    [[ "$record" == "$2" ]] || fail "The restore point changed after selection. Refresh the list and review it again."
+    IFS=$'\t' read -r id saved_server target state cs co created kind digest extra <<< "$record"
     [[ "$id" == "$1" && "$saved_server" == "$server_uuid" && -z "$extra" ]] || fail "This restore point belongs to a different MySQL instance."
     validate_name "$target"
     validate_defaults "$cs" "$co"
+    # Verify and import the same private copy. The snapshot on disk may change
+    # while the current destination is being backed up.
+    if [[ "$state" == present ]]; then
+        [[ -f "$folder/database.sql" && ! -L "$folder/database.sql" ]] || fail "The saved SQL backup is missing."
+        /bin/cp -c "$folder/database.sql" "$work/database.sql" || fail "Could not stage the saved database. No changes were made."
+        folder="$work"
+    fi
     verify_snapshot_payload "$folder" "$state" "$digest"
     current="$(schema_info "$target")"
     if [[ "$state" == absent && -z "$current" ]]; then
         say "The destination is already absent."
         exit 0
     fi
+    if [[ -n "$current" ]]; then check_external_references "$target"; fi
     snapshot "$target" revert "$current"
     confirm_destination "$target" "$current"
     check_cancellation
@@ -395,6 +441,7 @@ if [[ "$expected" == replace ]]; then
     [[ -n "$current" ]] || fail "The destination no longer exists. Reconnect and review it."
     IFS=$'\t' read -r actual cs co <<< "$current"
     [[ "$actual" == "$target" ]] || fail "Reconnect and select the database by its displayed name."
+    check_external_references "$target"
 elif [[ -n "$current" ]]; then
     fail "The new database name already exists. Reconnect and select it explicitly to replace it."
 fi

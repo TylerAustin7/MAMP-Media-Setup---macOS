@@ -23,6 +23,7 @@ struct SSLCertificate: Sendable {
 
 struct SSLConfigurationChange: Sendable {
     let backup: URL
+    let original: Data
     let certificate: SSLCertificate?
     let site: URL?
     let installed: Data
@@ -31,6 +32,7 @@ struct SSLConfigurationChange: Sendable {
 struct SSLService: Sendable {
     private static let start = "# BEGIN MAMP Media Setup HTTPS"
     private static let end = "# END MAMP Media Setup HTTPS"
+    private static let addedSeparator = "# MAMP Media Setup added preceding newline"
 
     let mampRoot: URL
     let storage: URL
@@ -118,7 +120,8 @@ struct SSLService: Sendable {
                 url.scheme = "https"
                 url.host = host
                 url.port = port
-                return SSLConfigurationChange(backup: change.backup, certificate: certificate, site: url.url, installed: change.installed)
+                return SSLConfigurationChange(backup: change.backup, original: change.original,
+                                              certificate: certificate, site: url.url, installed: change.installed)
             } catch {
                 if systemCertificate == nil { try? FileManager.default.removeItem(at: certificate.folder) }
                 throw error
@@ -135,7 +138,8 @@ struct SSLService: Sendable {
                 }
                 return plain
             }
-            return SSLConfigurationChange(backup: change.backup, certificate: nil, site: nil, installed: change.installed)
+            return SSLConfigurationChange(backup: change.backup, original: change.original,
+                                          certificate: nil, site: nil, installed: change.installed)
         }
     }
 
@@ -173,7 +177,8 @@ struct SSLService: Sendable {
                 guard Data(current.utf8) == change.installed else {
                     throw Failure("The web server configuration changed again. Its backup is at \(change.backup.path).")
                 }
-                return try String(contentsOf: change.backup, encoding: .utf8)
+                // The user-visible backup can be moved or edited during a reload.
+                return String(decoding: change.original, as: UTF8.self)
             }
         }
     }
@@ -193,11 +198,13 @@ struct SSLService: Sendable {
                                 port: Int, certificate: SSLCertificate) throws -> String {
         let cert = try configurationPath(certificate.certificate)
         let key = try configurationPath(certificate.privateKey)
+        let newline = configuration.contains("\r\n") ? "\r\n" : "\n"
         switch server {
         case .apache:
-            return (configuration.hasSuffix("\n") ? configuration : configuration + "\n") + """
+            let needsSeparator = !configuration.isEmpty && configuration.utf8.last != 10
+            let block = """
                 \(Self.start)
-                # MAMP Local HTTPS \(hostname) \(port)
+                \(needsSeparator ? Self.addedSeparator + "\n" : "")# MAMP Local HTTPS \(hostname) \(port)
                 Listen 127.0.0.1:\(port) https
                 Listen [::1]:\(port) https
                 <VirtualHost 127.0.0.1:\(port) [::1]:\(port)>
@@ -210,6 +217,7 @@ struct SSLService: Sendable {
                 \(Self.end)
 
                 """
+            return configuration + (needsSeparator ? newline : "") + block.replacingOccurrences(of: "\n", with: newline)
         case .nginx:
             let anchor = try NSRegularExpression(pattern:
                 #"(?m)^[ \t]*listen[ \t]+[^;\r\n]+[ \t]+default_server[ \t]*;[ \t]*\r?\n(?:[ \t]*\r?\n)*[ \t]*# MAMP DOCUMENT_ROOT[^\r\n]*"#)
@@ -231,7 +239,7 @@ struct SSLService: Sendable {
                 \(Self.end)
                 """
             var result = configuration
-            result.insert(contentsOf: block, at: insertion)
+            result.insert(contentsOf: block.replacingOccurrences(of: "\n", with: newline), at: insertion)
             return result
         }
     }
@@ -240,10 +248,18 @@ struct SSLService: Sendable {
         let starts = configuration.components(separatedBy: Self.start).count - 1
         let ends = configuration.components(separatedBy: Self.end).count - 1
         if starts == 0 && ends == 0 { return nil }
-        guard starts == 1, ends == 1, let range = configuration.range(
-            of: "(?ms)^" + Self.start + #"\r?\n.*?^"# + Self.end + #"\r?\n"#, options: .regularExpression
-        ) else {
+        // Match in UTF-16 and convert both boundaries together for CRLF files.
+        let pattern = try NSRegularExpression(
+            pattern: "(?ms)^" + Self.start + #"\r?\n.*?^"# + Self.end + #"(?:\r?\n|\z)"#)
+        guard starts == 1, ends == 1,
+              let match = pattern.firstMatch(in: configuration, range: NSRange(configuration.startIndex..., in: configuration)),
+              let range = Range(match.range, in: configuration) else {
             throw Failure("SSL Manager found an incomplete HTTPS block. Review the configuration before editing it.")
+        }
+        if configuration[range].split(whereSeparator: \.isNewline).dropFirst().first == Substring(Self.addedSeparator),
+           range.lowerBound > configuration.startIndex {
+            let previous = configuration.index(before: range.lowerBound)
+            if configuration[previous].isNewline { return previous..<range.upperBound }
         }
         return range
     }
@@ -255,7 +271,8 @@ struct SSLService: Sendable {
         return remaining
     }
 
-    private func updateConfiguration(_ server: SSLWebServer, transform: (String) throws -> String) throws -> (backup: URL, installed: Data) {
+    private func updateConfiguration(_ server: SSLWebServer, transform: (String) throws -> String) throws
+        -> (backup: URL, original: Data, installed: Data) {
         let file = mampRoot.appendingPathComponent(server.configurationPath)
         let details = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard details.isRegularFile == true, details.isSymbolicLink == false else {
@@ -280,21 +297,28 @@ struct SSLService: Sendable {
         }
         switch server {
         case .apache:
-            try TLSProcess.run(mampRoot.appendingPathComponent("Library/bin/httpd").path,
+            try TLSProcess.validate(mampRoot.appendingPathComponent("Library/bin/httpd").path,
                          ["-t", "-f", temporary.path])
         case .nginx:
-            try TLSProcess.run(mampRoot.appendingPathComponent("Library/sbin/nginx").path,
+            try TLSProcess.validate(mampRoot.appendingPathComponent("Library/sbin/nginx").path,
                          ["-t", "-e", "stderr", "-c", temporary.path])
+        }
+        let installed = Data(modified.utf8)
+        func unchanged(_ url: URL, expected: Data) throws -> Bool {
+            var info = stat()
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
+            return try Data(contentsOf: url) == expected
         }
         let backup = storage.appendingPathComponent("\(server.rawValue)-\(UUID().uuidString).conf")
         try original.write(to: backup, options: .withoutOverwriting)
-        guard try Data(contentsOf: file) == original else {
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        guard try unchanged(temporary, expected: installed), try unchanged(file, expected: original) else {
             throw Failure("MAMP’s configuration changed during validation. Try again after saving your MAMP settings.")
         }
         guard rename(temporary.path, file.path) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
-        return (backup, Data(modified.utf8))
+        return (backup, original, installed)
     }
 
     private func withConfigurationLock<T>(_ action: () throws -> T) throws -> T {

@@ -13,6 +13,7 @@ binmode STDOUT, ':raw' or die "Cannot write the dump stream: $!\n";
 my $identifier=qr/\x60(?:\x60\x60|[^\x60])+\x60|[A-Za-z0-9_\$]+/;
 my $account=qr/\x60(?:\x60\x60|[^\x60])*\x60|'(?:''|[^'])*'|[A-Za-z0-9_\$.%:\-]+/;
 my ($source, $state, $line_number)=('', '', 0);
+my $after_dot = 0;
 my $quoted_destination = $destination;
 $quoted_destination =~ s/\x60/\x60\x60/g;
 $quoted_destination = "\x60$quoted_destination\x60";
@@ -59,23 +60,34 @@ while (1) {
             if ($line =~ /\G(.*?\*\/)/gcs) { $output.=$1; $state=''; }
             else { $output.=substr($line,pos($line)); last; }
         } elsif ($state ne '') {
+            # Consume one run or escape at a time. A repeated alternation over
+            # the entire value hits Perl's recursion limit on large SQL rows.
             my $quote=quotemeta($state);
-            if ($line =~ /\G((?:\\.|$quote$quote|[^\\$quote])*$quote)/gcs) {
-                $output.=$1; $state='';
-            } else { $output.=substr($line,pos($line)); last; }
+            if ($line =~ /\G([^\\$quote]+|\\.|$quote$quote|$quote|\\)/gcs) {
+                $output.=$1;
+                $state='' if $1 eq $state;
+            } else { die "Could not read quoted SQL at line $line_number.\n"; }
         } elsif ($line =~ /\G(\#.*|--(?=\s).*|\/\*(?![!]|M!))/gcs) {
             $output.=$1;
             if ($1 eq '/*') { $state='comment'; }
             else { last; }
         } elsif ($line =~ /\G((?:\x60(?:\x60\x60|[^\x60])+\x60)|(?:[A-Za-z0-9_\$]+))(?=\s*\.)/gc) {
             my $token=$1;
-            $output.=length($original) && unquote_name($token) eq $original ? $quoted_destination : $token;
+            # Numeric schema names must be quoted. A bare number before a
+            # period is part of a decimal literal, even if it matches the name.
+            # In schema.table.column only the first component is a schema.
+            $output.=!$after_dot && length($original) && $token !~ /^\d+$/ && unquote_name($token) eq $original
+                ? $quoted_destination : $token;
+            $after_dot=0;
         } elsif ($line =~ /\G(['"\x60])/gc) {
-            $output.=$1; $state=$1;
+            $output.=$1; $state=$1; $after_dot=0;
         } elsif ($line =~ /\G([^'"\x60#\/\-A-Za-z0-9_\$]+|[A-Za-z0-9_\$]+|.)/gcs) {
-            $output.=$1;
+            my $token=$1;
+            $output.=$token;
+            $after_dot=($1 eq '.') if $token =~ /(\S)\s*\z/;
         } else { die "The SQL file could not be read at line $line_number.\n"; }
     }
     print $output or die "Could not write the normalized SQL: $!\n";
 }
+die "The SQL dump ended inside a quoted value or comment.\n" if $state ne '';
 close STDOUT or die "Could not finish writing the normalized SQL: $!\n";

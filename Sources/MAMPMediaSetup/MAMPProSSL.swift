@@ -12,17 +12,23 @@ enum MAMPProSSL {
         return (0..<sites.numberOfItems).compactMap { sites.atIndex($0 + 1)?.stringValue }
     }
 
-    static func createSite(hostname: String, documentRoot: URL, enableSSL: Bool = true) throws {
+    static func createSite(hostname: String, documentRoot: URL, enableSSL: Bool = true,
+                           expectedRoot: PortableBackup.RestoreDestination? = nil) throws {
         let host = try SSLService.hostname(hostname)
         guard host != "localhost" else {
             throw SSLService.Failure("MAMP PRO reserves localhost. Choose a site name such as mysite.test.")
         }
-        let details = try documentRoot.resourceValues(forKeys: [.isDirectoryKey])
-        guard documentRoot.isFileURL, details.isDirectory == true else {
+        guard documentRoot.isFileURL, let identity = try PortableBackup.restoreDestination(at: documentRoot) else {
             throw SSLService.Failure("Choose an existing document root folder.")
+        }
+        if let expectedRoot, identity != expectedRoot {
+            throw SSLService.Failure("The restored site folder changed. Check the document root before adding it to MAMP PRO.")
         }
         guard try !siteNames().contains(where: { $0.caseInsensitiveCompare(host) == .orderedSame }) else {
             throw SSLService.Failure("This site already exists. Use its SSL settings to choose a certificate.")
+        }
+        guard try PortableBackup.restoreDestination(at: documentRoot) == identity else {
+            throw SSLService.Failure("The document root changed while waiting for MAMP PRO. Select the folder again.")
         }
         _ = try request("addh", parameters: [
             "----": NSAppleEventDescriptor(string: host),
